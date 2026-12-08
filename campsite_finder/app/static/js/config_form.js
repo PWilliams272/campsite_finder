@@ -231,12 +231,13 @@ function renderResults(fit) {
 }
 
 // The result list closes on a click elsewhere or Escape, keeping the typed text.
-const whereField = searchInput.closest('.field');
+// Only the list and the controls that drive it (and the details pop-up) count as inside.
+const searchControls = [resultsDiv, searchInput.closest('.search-row'),
+    document.querySelector('.search-actions')];
 function showResults(show) { resultsDiv.hidden = !show; }
 document.addEventListener('click', e => {
     // composedPath still includes rows that a click handler has just redrawn.
-    const inside = e.composedPath().some(node => node === whereField || node.tagName === 'DIALOG' ||
-        (node.classList && (node.classList.contains('map-panel') || node.classList.contains('chips'))));
+    const inside = e.composedPath().some(node => searchControls.includes(node) || node.tagName === 'DIALOG');
     if (!inside) showResults(false);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') showResults(false); });
