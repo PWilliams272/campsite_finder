@@ -29,3 +29,10 @@ def get_notification_cooldown_hours():
     cycle.
     """
     return float(os.environ.get('CAMPSITE_FINDER_NOTIFICATION_COOLDOWN_HOURS', 6))
+
+def get_notification_bcc():
+    """
+    Address BCC'd on every outgoing email, as a standing record of what the
+    app sends. None (no BCC) when unset.
+    """
+    return os.environ.get('CAMPSITE_FINDER_BCC') or None

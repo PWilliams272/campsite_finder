@@ -16,7 +16,6 @@ setup(
     version='0.1.0',
     description='Tool for checking for campsite availability on recreation.gov',
     author='Peter Williams',
-    author_email='20387540+PWilliams272@users.noreply.github.com',
     url='https://github.com/pwilliams272/campsite_finder', 
     packages=find_packages(),
     include_package_data=True,

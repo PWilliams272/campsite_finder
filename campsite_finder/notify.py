@@ -150,28 +150,26 @@ def format_email(new_full_avail, new_partial_avail, params, site_ids=None):
 
     return _wrap_email("New campsites available!", body)
 
-# Always BCC'd on every outgoing campsite alert email, so there's a
-# standing record of everything the app sends without needing to check S3.
-STANDING_BCC = "20387540+PWilliams272@users.noreply.github.com"
-
 def send_email(subject, html_body, recipients, sender="campsitefinder@peterwilliams.dev"):
     """
     Send an email notification with the given subject and HTML body.
 
+    BCCs CAMPSITE_FINDER_BCC if it is set and not already a recipient.
     In local mode, saves the email to a file in the local data directory instead of sending.
 
     Args:
         subject (str): Email subject line.
         html_body (str): HTML-formatted email body.
         recipients (list): List of recipient email addresses.
-        sender (str): Sender email address (default: "20387540+PWilliams272@users.noreply.github.com").
+        sender (str): Sender email address (default: "campsitefinder@peterwilliams.dev").
     """
+    bcc = get_notification_bcc()
     if get_mode() == 'local':
         os.makedirs(get_local_data_dir(), exist_ok=True)
         fname = os.path.join(get_local_data_dir(), "email_test.html")
         with open(fname, "w") as f:
             f.write(f"<h2>{subject}</h2>\n{html_body}")
-        print(f"[LOCAL MODE] Email would be sent to: {recipients} (bcc: {STANDING_BCC})\nSaved HTML to: {fname}")
+        print(f"[LOCAL MODE] Email would be sent to: {recipients} (bcc: {bcc})\nSaved HTML to: {fname}")
     else:
         import boto3
         # Explicit region: SES's client construction requires one (unlike
@@ -179,8 +177,8 @@ def send_email(subject, html_body, recipients, sender="campsitefinder@peterwilli
         client = boto3.client("ses", region_name=os.environ.get("AWS_DEFAULT_REGION", "us-east-2"))
         message = {"Subject": {"Data": subject}, "Body": {"Html": {"Data": html_body}}}
         destination = {"ToAddresses": recipients}
-        if STANDING_BCC not in recipients:
-            destination["BccAddresses"] = [STANDING_BCC]
+        if bcc and bcc not in recipients:
+            destination["BccAddresses"] = [bcc]
         client.send_email(
             Source=sender,
             Destination=destination,
