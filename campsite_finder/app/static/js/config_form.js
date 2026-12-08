@@ -44,6 +44,15 @@ function options() {
     return { state: stateSelect.value, types: chosenTypes() };
 }
 
+// False when the campground is known to have none of the ticked site types.
+function matchesTypes(cg) {
+    return !cg || CatalogSearch.hasType(cg, chosenTypes());
+}
+
+function noMatchText() {
+    return 'No ' + chosenTypes().map(t => SITE_TYPE_LABELS[t]).join(' or ') + ' sites';
+}
+
 function typeSummary(cg) {
     if (!cg.types) return cg.sites ? `${cg.sites} site${cg.sites === 1 ? '' : 's'}` : '';
     return Object.keys(SITE_TYPE_LABELS).filter(t => cg.types[t])
@@ -68,7 +77,22 @@ function toggle(cg) {
     renderResults(false);
 }
 
+function clearSelected() {
+    const ids = Array.from(selected.keys());
+    selected.clear();
+    ids.forEach(id => CampsiteMap.setSelected(id, false));
+    renderSelected();
+    renderResults(false);
+}
+
+// Tells the availability panel that the selection, dates or filters changed.
+function formChanged() {
+    document.dispatchEvent(new Event('alert-form-changed'));
+}
+
 function renderSelected() {
+    const byId = new Map(catalog.map(cg => [cg.id, cg]));
+    let unmatched = 0;
     selectedDiv.replaceChildren(...Array.from(selected, ([id, name]) => {
         const el = pill(name, () => {
             selected.delete(id);
@@ -79,15 +103,24 @@ function renderSelected() {
         const info = detailsButton(id, name);
         info.textContent = 'ⓘ';
         el.insertBefore(info, el.lastChild);
+        if (!matchesTypes(byId.get(id))) {
+            el.classList.add('is-unmatched');
+            el.title = noMatchText();
+            unmatched += 1;
+        }
         el.addEventListener('mouseenter', () => CampsiteMap.highlight(id));
         el.addEventListener('mouseleave', () => CampsiteMap.unhighlight(id, true));
         return el;
     }));
-    countNote.textContent = selected.size ? `${selected.size} of ${MAX_CAMPGROUNDS} selected` : '';
+    countNote.textContent = selected.size ? `${selected.size} of ${MAX_CAMPGROUNDS} selected` +
+        (unmatched ? ` · ${unmatched} greyed out: ${noMatchText().toLowerCase().replace('no ', 'no matching ')}` : '') : '';
+    document.getElementById('clear-selected').hidden = !selected.size;
+    formChanged();
 }
 
 function campgroundRow(cg) {
-    const row = element('label', 'result-row');
+    const matched = matchesTypes(cg);
+    const row = element('label', matched ? 'result-row' : 'result-row is-unmatched');
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = selected.has(cg.id);
@@ -97,6 +130,7 @@ function campgroundRow(cg) {
         element('span', 'result-meta', [cg.area, cg.state].filter(Boolean).join(' · ')),
         element('span', 'result-meta', typeSummary(cg)),
         element('span', 'result-meta', quickFacts(cg)));
+    if (!matched) body.append(element('span', 'result-warning', noMatchText()));
     row.append(box, body, detailsButton(cg.id, cg.name));
     row.addEventListener('mouseenter', () => CampsiteMap.highlight(cg.id));
     row.addEventListener('mouseleave', () => CampsiteMap.unhighlight(cg.id, selected.has(cg.id)));
@@ -105,7 +139,7 @@ function campgroundRow(cg) {
 
 // A tick box that adds or removes every listed campground with bookable sites.
 function addAllBox(list, label, compact) {
-    const usable = list.filter(cg => !cg.types || Object.keys(cg.types).length);
+    const usable = list.filter(cg => (!cg.types || Object.keys(cg.types).length) && matchesTypes(cg));
     const have = usable.filter(cg => selected.has(cg.id)).length;
     const missing = usable.length - have;
     const tooMany = selected.size + missing > MAX_CAMPGROUNDS;
@@ -135,15 +169,16 @@ function addAllBox(list, label, compact) {
 }
 
 function areaRow(area) {
-    const row = element('div', 'result-row result-area');
+    const row = element('div', area.matching ? 'result-row result-area' : 'result-row result-area is-unmatched');
     const inside = CatalogSearch.inArea(catalog, area.name, options());
     const open = element('button', 'area-open');
     open.type = 'button';
     const all = addAllBox(inside, 'All', true);
     const note = all.querySelector('input').disabled && inside.length > MAX_CAMPGROUNDS
         ? ` · over ${MAX_CAMPGROUNDS}, open to pick` : '';
+    const some = area.matching < area.count ? ` · ${area.matching} with your site types` : '';
     open.append(element('span', 'result-name', area.name),
-        element('span', 'result-meta', `${area.count} campground${area.count === 1 ? '' : 's'}${note} →`));
+        element('span', 'result-meta', `${area.count} campground${area.count === 1 ? '' : 's'}${some}${note} →`));
     open.addEventListener('click', () => { openArea = area.name; mapList = null; renderResults(true); });
     row.append(all, open);
     return row;
@@ -192,7 +227,7 @@ function renderResults(fit) {
     CampsiteMap.outlineArea(openArea);
     const pins = new Map(shown.slice(0, MAX_MAP_PINS).map(cg => [cg.id, cg]));
     catalog.filter(cg => selected.has(cg.id)).forEach(cg => pins.set(cg.id, cg));
-    CampsiteMap.setCampgrounds(Array.from(pins.values()), selected, toggle, typeSummary, !mapList);
+    CampsiteMap.setCampgrounds(Array.from(pins.values()), selected, toggle, typeSummary, !mapList, matchesTypes);
 }
 
 // The result list closes on a click elsewhere or Escape, keeping the typed text.
@@ -212,7 +247,13 @@ stateSelect.addEventListener('focus', () => showResults(true));
 searchInput.addEventListener('input', () => { openArea = null; mapList = null; showResults(true); renderResults(true); });
 searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
 stateSelect.addEventListener('change', () => renderResults(true));
-document.querySelectorAll('input[name="site-type"]').forEach(i => i.addEventListener('change', () => renderResults(true)));
+document.querySelectorAll('input[name="site-type"]').forEach(i => i.addEventListener('change', () => {
+    renderSelected();
+    renderResults(true);
+}));
+document.getElementById('clear-selected').addEventListener('click', clearSelected);
+document.getElementById('tents-required').addEventListener('change', formChanged);
+document.getElementById('vehicle-length').addEventListener('input', formChanged);
 document.getElementById('search-map-view').addEventListener('click', () => {
     openArea = null;
     mapList = CampsiteMap.bounds();
@@ -220,7 +261,9 @@ document.getElementById('search-map-view').addEventListener('click', () => {
     renderResults(true);
 });
 document.getElementById('toggle-map').addEventListener('click', e => {
-    const open = document.querySelector('.map-panel').classList.toggle('is-open');
+    const panel = document.querySelector('.map-panel');
+    panel.dataset.view = 'map';
+    const open = panel.classList.toggle('is-open');
     e.target.textContent = open ? 'Hide map' : 'Show map';
     if (open) { CampsiteMap.refresh(); renderResults(true); }
 });
@@ -234,6 +277,7 @@ function loadCatalog() {
             if (!catalog.length) { setStatusNote('The campground list has not been built yet.'); return; }
             CatalogSearch.states(catalog).forEach(state => stateSelect.add(new Option(state, state)));
             resultsDiv.replaceChildren();
+            renderSelected();
             renderResults(true);
         })
         .catch(() => setStatusNote('Could not load campgrounds. Reload the page to try again.'));
@@ -319,11 +363,12 @@ function updateDateRangeInput(start, end) {
     } else {
         dateRangeInput.value = '';
     }
+    formChanged();
 }
 picker.on('selected', (start, end) => updateDateRangeInput(start, end));
 picker.on('hide', () => updateDateRangeInput(picker.getDate(), picker.getEndDate()));
 dateRangeInput.addEventListener('input', () => {
-    if (!dateRangeInput.value) { startDate = ''; endDate = ''; }
+    if (!dateRangeInput.value) { startDate = ''; endDate = ''; formChanged(); }
 });
 
 function showStatus(message, kind) {

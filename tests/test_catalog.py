@@ -127,14 +127,15 @@ class SearchScriptTests(unittest.TestCase):
             const ids = (q, o) => S.search(c, q, o).campgrounds.map(x => x.id).sort();
             console.log(JSON.stringify({{
                 partial: ids('uppe pin'), forest: S.search(c, 'inyo nf').areas, lake: ids('lake'),
-                state: ids('lake', {{state: 'Nevada'}}), type: ids('national', {{types: ['rv']}}), empty: ids('')
+                state: ids('lake', {{state: 'Nevada'}}), type: S.search(c, 'national', {{types: ['rv']}}).campgrounds.map(x => x.id), empty: ids('')
             }}));'''
         out = json.loads(subprocess.run(['node', '-e', script], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out['partial'], ['232447'])
-        self.assertEqual(out['forest'], [{'name': 'Inyo National Forest', 'count': 1}])
+        self.assertEqual(out['forest'], [{'name': 'Inyo National Forest', 'count': 1, 'matching': 1}])
         self.assertEqual(out['lake'], ['2', '4'])
         self.assertEqual(out['state'], ['4'])
-        self.assertEqual(out['type'], ['2'])
+        # Campgrounds without the type stay listed, after those that have it.
+        self.assertEqual(out['type'], ['2', '232447'])
         self.assertEqual(out['empty'], [])
 
 

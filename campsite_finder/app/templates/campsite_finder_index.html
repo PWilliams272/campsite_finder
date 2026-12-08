@@ -30,7 +30,10 @@
             </div>
             <div id="search-results" class="search-results" aria-live="polite"></div>
             <div id="selected-campgrounds-list" class="pillfield"></div>
-            <p class="section-note" id="selected-count"></p>
+            <div class="selected-footer">
+                <p class="section-note" id="selected-count"></p>
+                <button type="button" class="btn btn-sm" id="clear-selected" hidden>Clear all</button>
+            </div>
         </div>
 
         <div class="field">
@@ -77,11 +80,6 @@
                 Remind me the day before booking opens for these dates</label>
         </div>
 
-        <div class="field">
-            <button type="button" class="btn calendar-button" id="show-calendar">Show availability calendar</button>
-            <p class="section-note">Open sites per night at your selected campgrounds, using the filters above.</p>
-        </div>
-
         <div class="btn-row">
             <button type="submit" class="btn btn-primary">{{ 'Update' if edit_mode else 'Submit' }}</button>
             {% if edit_mode %}
@@ -92,19 +90,25 @@
     </form>
 </div>
 
-<div class="card map-panel">
-    <div id="campsite-map"></div>
-    <p class="section-note">Tap a pin to add or remove that campground.</p>
+<div class="card map-panel" data-view="map">
+    <div class="panel-tabs" role="tablist">
+        <button type="button" role="tab" id="tab-map" aria-selected="true">Map</button>
+        <button type="button" role="tab" id="tab-calendar" aria-selected="false">Availability <span class="tab-badge" id="calendar-badge"></span></button>
+        <button type="button" class="btn btn-sm panel-close" id="panel-close">Close</button>
+    </div>
+    <div class="panel-map">
+        <div id="campsite-map"></div>
+        <p class="section-note">Tap a pin to add or remove that campground.</p>
+    </div>
+    <div class="panel-calendar">
+        <p class="section-note" id="calendar-note" aria-live="polite"></p>
+        <div class="calendar-scroll"><table class="calendar" id="calendar-table"></table></div>
+        <p class="section-note calendar-legend">Numbers are matching sites open that night. <b>0</b> booked ·
+            <b>NYR</b> not released for booking yet · <b>—</b> closed or not bookable online. Outlined columns are your dates.</p>
+    </div>
 </div>
 </div>
-
-<div class="card calendar-card" id="calendar-card" hidden>
-    <h2 class="card-title">Availability</h2>
-    <p class="section-note" id="calendar-note" aria-live="polite"></p>
-    <div class="calendar-scroll"><table class="calendar" id="calendar-table"></table></div>
-    <p class="section-note calendar-legend">Numbers are matching sites open that night. <b>0</b> booked ·
-        <b>NYR</b> not released for booking yet · <b>—</b> closed or not bookable online. Outlined columns are your dates.</p>
-</div>
+<button type="button" class="btn btn-primary availability-fab" id="availability-fab" hidden></button>
 
 <dialog id="campground-dialog" aria-labelledby="dialog-title"></dialog>
 

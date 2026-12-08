@@ -593,10 +593,28 @@ main {
 
 /* ---------- Availability calendar ---------- */
 
-.calendar-button { align-self: flex-start; }
-.calendar-card { margin-top: var(--lg-gap); min-width: 0; }
-.calendar-card[hidden] { display: none; }
-.calendar-scroll { overflow-x: auto; margin-top: var(--lg-gap); }
+.panel-tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--lg-border); }
+.panel-tabs [role="tab"] {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--lg-radius-md);
+  background: transparent;
+  color: var(--lg-text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+.panel-tabs [aria-selected="true"] { background: var(--lg-gold-soft); color: var(--lg-gold); }
+.tab-badge:not(:empty) { margin-left: 4px; font-weight: 400; }
+.panel-close { display: none; margin-left: auto; }
+.map-panel[data-view="map"] .panel-calendar, .map-panel[data-view="calendar"] .panel-map { display: none; }
+.panel-calendar { padding: var(--lg-gap); }
+.calendar-scroll { overflow: auto; margin-top: 8px; max-height: calc(100vh - var(--lg-nav-h) - 220px); }
+.calendar thead th, .calendar tr:first-child th { position: sticky; top: 0; z-index: 2; background: var(--lg-card); }
+.calendar tr:first-child .calendar-name { z-index: 3; }
+.availability-fab { display: none; }
 .calendar { border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
 .calendar th, .calendar td {
   min-width: 36px;
@@ -676,3 +694,42 @@ main {
 .detail-section h3 { margin: 0 0 4px; font-size: var(--fs-sm); }
 .detail-section p { margin: 0 0 4px; }
 .detail-warning { padding: 10px 12px; border-radius: var(--lg-radius-md); background: rgba(169, 130, 27, 0.14); }
+
+/* ---------- Campgrounds without the ticked site types ---------- */
+
+.pill.is-unmatched { background: var(--lg-active); color: var(--lg-text-3); outline: 1px dashed var(--lg-border); }
+.pill.is-unmatched .details-link { color: inherit; }
+.search-results .result-row.is-unmatched .result-name,
+.search-results .result-row.is-unmatched .result-meta { color: var(--lg-text-3); opacity: 0.65; }
+.result-warning { font-size: var(--fs-xs); font-weight: 600; color: var(--lg-text-2); }
+.selected-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.selected-footer [hidden] { display: none; }
+
+/* The map's height leaves room for the tabs above it. */
+#campsite-map { height: calc(100vh - var(--lg-nav-h) - (var(--lg-gap) * 2) - 90px); }
+
+@media (max-width: 900px) {
+  #campsite-map { height: 360px; }
+  .map-panel.is-open #campsite-map { height: 40vh; }
+  .availability-fab:not([hidden]) {
+    display: inline-flex;
+    position: fixed;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    z-index: 900;
+    box-shadow: var(--lg-shadow-md);
+  }
+  .map-panel.is-sheet {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    border-radius: 0;
+    overflow: hidden;
+  }
+  .map-panel.is-sheet .panel-close { display: inline-flex; }
+  .map-panel.is-sheet .panel-calendar { overflow: auto; }
+  .map-panel.is-sheet .calendar-scroll { max-height: none; }
+  main { padding-bottom: 72px; }
+}

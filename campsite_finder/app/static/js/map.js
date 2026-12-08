@@ -4,6 +4,7 @@ var CampsiteMap = (function () {
     var map = null;
     var parkLayer = null;
     var markers = {}; // facilityId -> L.CircleMarker
+    var unmatched = new Set(); // ids with none of the ticked site types
     var parkFeaturesPromise = null;
 
     function escapeHtml(s) {
@@ -23,7 +24,12 @@ var CampsiteMap = (function () {
         return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#1976d2';
     }
 
-    function markerStyle(state) {
+    function markerStyle(state, id) {
+        if (state !== 'highlighted' && unmatched.has(id)) {
+            return state === 'selected'
+                ? { radius: 10, weight: 2, color: '#fff', fillColor: '#8a939f', fillOpacity: 1 }
+                : { radius: 6, weight: 1.5, color: '#8a939f', fillColor: '#d5d9df', fillOpacity: 0.85 };
+        }
         if (state === 'selected') return { radius: 10, weight: 2, color: '#fff', fillColor: cssVar('--lg-gold'), fillOpacity: 1 };
         if (state === 'highlighted') return { radius: 10, weight: 2, color: cssVar('--lg-highlight'), fillColor: cssVar('--lg-highlight'), fillOpacity: 1 };
         return { radius: 7, weight: 1.5, color: cssVar('--lg-gold'), fillColor: '#fff', fillOpacity: 1 };
@@ -64,13 +70,14 @@ var CampsiteMap = (function () {
         }).catch(err => console.error('park boundaries failed', err));
     }
 
-    function setCampgrounds(campgrounds, selectedIds, onToggle, summarize, fit) {
+    function setCampgrounds(campgrounds, selectedIds, onToggle, summarize, fit, matches) {
         Object.values(markers).forEach(m => map.removeLayer(m));
         markers = {};
+        unmatched = new Set(campgrounds.filter(cg => !matches(cg)).map(cg => cg.id));
         var latlngs = [];
         campgrounds.forEach(function (cg) {
             if (!cg.lat || !cg.lon) return;
-            var marker = L.circleMarker([cg.lat, cg.lon], markerStyle(selectedIds.has(cg.id) ? 'selected' : 'default')).addTo(map);
+            var marker = L.circleMarker([cg.lat, cg.lon], markerStyle(selectedIds.has(cg.id) ? 'selected' : 'default', cg.id)).addTo(map);
             marker.bindTooltip(tooltipHtml(cg, summarize(cg)), { direction: 'top', opacity: 0.97, className: 'camptip' });
             marker.on('click', function () { onToggle(cg); });
             markers[cg.id] = marker;
@@ -80,14 +87,14 @@ var CampsiteMap = (function () {
     }
 
     function setSelected(id, isSelected) {
-        if (markers[id]) markers[id].setStyle(markerStyle(isSelected ? 'selected' : 'default'));
+        if (markers[id]) markers[id].setStyle(markerStyle(isSelected ? 'selected' : 'default', id));
     }
 
     var openId = null;
     function highlight(id) {
         if (openId && openId !== id && markers[openId]) markers[openId].closeTooltip();
         if (markers[id]) {
-            markers[id].setStyle(markerStyle('highlighted'));
+            markers[id].setStyle(markerStyle('highlighted', id));
             markers[id].openTooltip();
             openId = id;
         }
@@ -95,7 +102,7 @@ var CampsiteMap = (function () {
 
     function unhighlight(id, isSelected) {
         if (markers[id]) {
-            markers[id].setStyle(markerStyle(isSelected ? 'selected' : 'default'));
+            markers[id].setStyle(markerStyle(isSelected ? 'selected' : 'default', id));
             markers[id].closeTooltip();
         }
         if (openId === id) openId = null;
