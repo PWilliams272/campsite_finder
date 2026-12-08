@@ -11,6 +11,7 @@
     const panel = document.querySelector('.map-panel');
     const fab = document.getElementById('availability-fab');
     const badge = document.getElementById('calendar-badge');
+    const showButton = document.getElementById('show-availability');
     const cache = new Map(); // url -> { at, promise }
     const table = document.getElementById('calendar-table');
     const note = document.getElementById('calendar-note');
@@ -137,8 +138,9 @@
         const total = selected.size;
         badge.textContent = !total ? '' : done < total ? '…' : `${open} open`;
         fab.hidden = !total;
-        fab.textContent = done < total ? `Availability · checking ${done} of ${total}`
-            : `Availability · ${open} of ${total} open`;
+        const status = !total ? '' : done < total ? ` · checking ${done} of ${total}` : ` · ${open} of ${total} open`;
+        fab.textContent = 'Availability' + status;
+        showButton.textContent = 'Show availability' + status;
     }
 
     async function refresh() {
@@ -206,7 +208,18 @@
     document.getElementById('tab-map').addEventListener('click', () => view('map'));
     document.getElementById('tab-calendar').addEventListener('click', () => view('calendar'));
     document.getElementById('panel-close').addEventListener('click', closeSheet);
-    fab.addEventListener('click', () => { panel.classList.add('is-sheet'); view('calendar'); });
+    // Beside the form the panel is already on screen, so draw the eye to it;
+    // on narrow screens it opens over the whole page.
+    function openCalendar() {
+        if (window.matchMedia('(max-width: 900px)').matches) panel.classList.add('is-sheet');
+        view('calendar');
+        panel.classList.remove('is-flashing');
+        void panel.offsetWidth; // restart the animation on repeat clicks
+        panel.classList.add('is-flashing');
+        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    fab.addEventListener('click', openCalendar);
+    showButton.addEventListener('click', openCalendar);
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && !dialog.open && panel.classList.contains('is-sheet')) closeSheet();
     });

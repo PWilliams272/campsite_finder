@@ -733,3 +733,7 @@ main {
   .map-panel.is-sheet .calendar-scroll { max-height: none; }
   main { padding-bottom: 72px; }
 }
+
+.show-availability { align-self: flex-start; }
+.map-panel.is-flashing { animation: panel-flash 1.2s ease-out; }
+@keyframes panel-flash { from { box-shadow: 0 0 0 4px var(--lg-gold); } to { box-shadow: 0 0 0 4px transparent; } }

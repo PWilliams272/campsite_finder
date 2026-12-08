@@ -66,6 +66,7 @@
             <label for="date-range">Date Range</label>
             <input type="text" id="date-range" name="date_range" placeholder="Select date range" readonly
                    value="{% if edit_mode and config.start_date and config.end_date %}{{ config.start_date }} to {{ config.end_date }}{% endif %}">
+            <button type="button" class="btn show-availability" id="show-availability">Show availability</button>
         </div>
 
         <div class="field">
