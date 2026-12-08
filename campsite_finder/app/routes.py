@@ -1,14 +1,43 @@
+import gzip
+import hashlib
+import json
 import logging
+import time
 import uuid as uuid_lib
-from flask import render_template, request, jsonify, abort
-from campsite_finder.recreationgov import national_park_search, get_park_campgrounds_from_id, get_facility_amenities
-from campsite_finder.config_utils import add_config, normalize_config_value, group_campgrounds_by_park, validate_config_value, load_config
+from flask import render_template, request, jsonify, abort, Response
+from campsite_finder.catalog import load_catalog
+from campsite_finder.recreationgov import get_facility_amenities
+from campsite_finder.site_types import LABELS
+from campsite_finder.config_utils import add_config, normalize_config_value, group_campgrounds_by_area, validate_config_value, load_config
 from campsite_finder.access_tokens import generate_access_token, verify_access_token, build_edit_url, build_quick_disable_url
 from . import campsite_bp
 
 logger = logging.getLogger(__name__)
 
 MAX_ACTIVE_ALERTS_PER_USER = 10
+CATALOG_TTL_SECONDS = 600
+_catalog_cache = {}
+
+def cached_catalog():
+    """The catalog plus its serialized forms, re-read from storage periodically."""
+    if not _catalog_cache or time.monotonic() - _catalog_cache['loaded'] > CATALOG_TTL_SECONDS:
+        catalog = load_catalog()
+        body = json.dumps(catalog, separators=(',', ':')).encode()
+        _catalog_cache.update(
+            loaded=time.monotonic(), by_id={e['id']: e for e in catalog['campgrounds']},
+            body=body, gzipped=gzip.compress(body), etag=hashlib.sha256(body).hexdigest()[:20])
+    return _catalog_cache
+
+def catalog_response():
+    cache = cached_catalog()
+    use_gzip = 'gzip' in request.headers.get('Accept-Encoding', '')
+    response = Response(cache['gzipped' if use_gzip else 'body'], mimetype='application/json')
+    if use_gzip:
+        response.headers['Content-Encoding'] = 'gzip'
+    response.headers['Vary'] = 'Accept-Encoding'
+    response.headers['Cache-Control'] = 'private, max-age=0, must-revalidate'
+    response.set_etag(cache['etag'])
+    return response.make_conditional(request)
 
 def require_access_token(uuid):
     token = request.args.get('token')
@@ -27,52 +56,22 @@ def is_admin():
 @campsite_bp.context_processor
 def inject_auth_state():
     # Used by base.html to decide which nav links to show.
-    return {'current_user_id': current_user_id(), 'viewer_is_admin': is_admin()}
+    return {'current_user_id': current_user_id(), 'viewer_is_admin': is_admin(), 'site_type_labels': LABELS}
 
 @campsite_bp.route('/')
 def index():
     return render_template('campsite_finder_index.html', admin_page=False)
 
-@campsite_bp.route('/api/parks')
-def api_parks():
-    query = request.args.get('q', '')
-    if not query.strip():
-        return jsonify([])
+@campsite_bp.route('/api/catalog')
+def api_catalog():
+    return catalog_response()
 
-    try:
-        results = national_park_search(query)
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-
-    # Only return RecAreaID and RecAreaName
-    parks = []
-    if not results.empty:
-        parks = [
-            {"id": str(row["RecAreaID"]), "name": row["RecAreaName"]}
-            for _, row in results.iterrows()
-        ]
-    return jsonify(parks)
-
-@campsite_bp.route('/api/campgrounds')
-def api_campgrounds():
-    park_ids = request.args.getlist('park_ids[]')
-    result = {}
-    for pid in park_ids:
-        try:
-            df = get_park_campgrounds_from_id(pid)
-        except Exception:
-            df = None
-        campgrounds = []
-        if df is not None and not df.empty:
-            for _, row in df.iterrows():
-                campgrounds.append({
-                    "id": str(row["FacilityID"]),
-                    "name": row["FacilityName"],
-                    "lat": row["FacilityLatitude"],
-                    "lon": row["FacilityLongitude"],
-                })
-        result[pid] = campgrounds
-    return jsonify(result)
+@campsite_bp.route('/edit_config/<uuid>/catalog')
+def edit_catalog(uuid):
+    """The same catalog for the emailed edit link, which has no site login:
+    nginx only lets token-gated paths through without one."""
+    require_access_token(uuid)
+    return catalog_response()
 
 @campsite_bp.route('/api/campground_amenities/<facility_id>')
 def api_campground_amenities(facility_id):
@@ -127,7 +126,7 @@ def admin():
     from campsite_finder.config_utils import load_config
     configs = load_config()
     edit_tokens = {uuid: generate_access_token(uuid) for uuid in configs}
-    campground_groups = {uuid: group_campgrounds_by_park(conf) for uuid, conf in configs.items()}
+    campground_groups = {uuid: group_campgrounds_by_area(conf, cached_catalog()['by_id']) for uuid, conf in configs.items()}
 
     # Group by owner_id (the true account identity) rather than the
     # self-typed 'name' field, which isn't guaranteed consistent per person
@@ -171,7 +170,7 @@ def my_alerts():
     # the full /admin view.
     configs = {k: v for k, v in all_configs.items() if uid and v.get('owner_id') == uid}
     edit_tokens = {uuid: generate_access_token(uuid) for uuid in configs}
-    campground_groups = {uuid: group_campgrounds_by_park(conf) for uuid, conf in configs.items()}
+    campground_groups = {uuid: group_campgrounds_by_area(conf, cached_catalog()['by_id']) for uuid, conf in configs.items()}
     return render_template(
         'admin.html',
         configs=configs,

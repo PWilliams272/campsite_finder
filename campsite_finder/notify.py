@@ -47,13 +47,14 @@ def _wrap_email(title, body_html, footer_html=""):
 
 _RESERVATION_URL = "https://www.recreation.gov/camping/campsites/{}"
 
-def _site_links(sites, campground_name, site_ids, date_range_str):
+def _site_links(sites, campground_name, site_ids, date_range_str, site_labels=None):
     """Each site name, linked to its recreation.gov reservation page when a
     CampsiteID is available for it (see availability.check_for_changes), with
     the alert's date range alongside — recreation.gov doesn't support a
     deep link that pre-fills dates, so this saves the recipient from having
     to re-pick them once they land on the page."""
     ids = (site_ids or {}).get(campground_name, {})
+    labels = (site_labels or {}).get(campground_name, {})
     out = []
     for site in sites:
         site_id = ids.get(site)
@@ -62,10 +63,11 @@ def _site_links(sites, campground_name, site_ids, date_range_str):
             label = f'<a href="{url}" style="color:{_PRIMARY};">{escape(str(site))}</a>'
         else:
             label = escape(str(site))
-        out.append(f'{label} <span style="color:{_TEXT_2};font-size:12px;">({date_range_str})</span>')
+        details = f'{labels[site]}, {date_range_str}' if site in labels else date_range_str
+        out.append(f'{label} <span style="color:{_TEXT_2};font-size:12px;">({escape(details)})</span>')
     return out
 
-def format_email(new_full_avail, new_partial_avail, params, site_ids=None):
+def format_email(new_full_avail, new_partial_avail, params, site_ids=None, site_labels=None):
     """
     Create an HTML email summarizing new campsite availabilities.
 
@@ -75,6 +77,7 @@ def format_email(new_full_avail, new_partial_avail, params, site_ids=None):
         params (dict): Must include 'start_date'.
         site_ids (dict, optional): {campground_name: {site_name: CampsiteID}}, used to link each
             site to its recreation.gov reservation page. Sites with no entry render as plain text.
+        site_labels (dict, optional): {campground_name: {site_name: type label}}.
 
     Returns:
         str or None: HTML-formatted email body, or None if there are no new availabilities.
@@ -127,7 +130,7 @@ def format_email(new_full_avail, new_partial_avail, params, site_ids=None):
         body += f'<p style="margin:0 0 4px 0;font-weight:700;color:{_TEXT};">Fully available sites</p>'
         for campground_name, sites in new_full_avail.items():
             if sites:
-                site_str = ', '.join(_site_links(sites, campground_name, site_ids, date_range_str))
+                site_str = ', '.join(_site_links(sites, campground_name, site_ids, date_range_str, site_labels))
                 body += f'<p style="margin:0 0 4px 0;color:{_TEXT_2};"><strong style="color:{_TEXT};">{escape(campground_name)}:</strong> {site_str}</p>'
         body += '<div style="height:12px;"></div>'
 
@@ -135,7 +138,7 @@ def format_email(new_full_avail, new_partial_avail, params, site_ids=None):
         body += f'<p style="margin:0 0 4px 0;font-weight:700;color:{_TEXT};">Partially available sites (not all requested nights)</p>'
         for campground_name, sites in new_partial_avail.items():
             if sites:
-                site_str = ', '.join(_site_links(sites, campground_name, site_ids, date_range_str))
+                site_str = ', '.join(_site_links(sites, campground_name, site_ids, date_range_str, site_labels))
                 body += f'<p style="margin:0 0 4px 0;color:{_TEXT_2};"><strong style="color:{_TEXT};">{escape(campground_name)}:</strong> {site_str}</p>'
         body += '<div style="height:12px;"></div>'
 

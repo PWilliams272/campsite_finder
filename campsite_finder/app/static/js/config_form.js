@@ -1,235 +1,184 @@
-const parkSearch = document.getElementById('park-search');
-const parkDropdown = document.getElementById('park-dropdown');
-const selectedParksListDiv = document.getElementById('selected-parks-list');
-const selectedCampgroundsListDiv = document.getElementById('selected-campgrounds-list');
-const campgroundSection = document.getElementById('campgrounds-section');
-const campgroundDropdownBtn = document.getElementById('campground-dropdown-btn');
-const campgroundDropdown = document.getElementById('campground-dropdown');
+// Alert form: campground search and selection, filters, and saving.
+const MAX_CAMPGROUNDS = 20;
+const MAX_MAP_PINS = 300;
 
-let selectedParks = {}; // {parkName: parkName} — NPS unit name is both key and id now (offline search, no RIDB RecAreaID needed)
-let selectedCampgrounds = {}; // {cgId: cgName}
-let parkResultsCache = [];
-let campgroundResultsCache = []; // [{id, name, lat, lon, phone, reservationUrl}, ...] — flat, derived via point-in-polygon
+const searchInput = document.getElementById('campground-search');
+const stateSelect = document.getElementById('state-filter');
+const resultsDiv = document.getElementById('search-results');
+const selectedDiv = document.getElementById('selected-campgrounds-list');
+const countNote = document.getElementById('selected-count');
+
+let catalog = [];
+const selected = new Map(); // campground id -> name
+let openArea = null;        // area whose campgrounds are listed
+let mapList = null;         // campgrounds listed from the map view
 
 function pill(label, onRemove) {
     const el = document.createElement('span');
     el.className = 'pill';
     const text = document.createElement('span');
     text.textContent = label;
+    el.appendChild(text);
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'pill-remove';
-    remove.setAttribute('aria-label', 'Remove');
+    remove.setAttribute('aria-label', 'Remove ' + label);
     remove.textContent = '×';
     remove.onclick = onRemove;
-    el.appendChild(text);
     el.appendChild(remove);
     return el;
 }
 
-// --- Park search: instant client-side search over the bundled 442 NPS
-// unit names (nps_boundaries.geojson) — no per-keystroke network call.
-// RIDB's recareas search only matches whole words ("sequo" returns nothing,
-// "sequoia" returns 14), so a live API call can never be truly responsive
-// to a partial word; searching the local bundle is both faster and correct.
-let allParkNames = [];
-CampsiteMap.getParkNames().then(names => { allParkNames = names; });
+function element(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+}
 
-parkSearch.addEventListener('input', function () {
-    const query = parkSearch.value.trim();
-    if (query.length === 0) {
-        parkDropdown.hidden = true;
-        parkResultsCache = [];
+function chosenTypes() {
+    return Array.from(document.querySelectorAll('input[name="site-type"]:checked')).map(i => i.value);
+}
+
+function options() {
+    return { state: stateSelect.value, types: chosenTypes() };
+}
+
+function typeSummary(cg) {
+    if (!cg.types) return cg.sites ? `${cg.sites} site${cg.sites === 1 ? '' : 's'}` : '';
+    return Object.keys(SITE_TYPE_LABELS).filter(t => cg.types[t])
+        .map(t => SITE_TYPE_LABELS[t] + ' ' + cg.types[t]).join(' · ');
+}
+
+function setStatusNote(text) {
+    resultsDiv.replaceChildren(element('p', 'result-note', text));
+}
+
+function toggle(cg) {
+    if (selected.has(cg.id)) {
+        selected.delete(cg.id);
+    } else if (selected.size >= MAX_CAMPGROUNDS) {
+        showStatus(`An alert can watch up to ${MAX_CAMPGROUNDS} campgrounds.`, 'danger');
         return;
-    }
-    const ql = query.toLowerCase();
-    parkResultsCache = allParkNames
-        .filter(name => name.toLowerCase().includes(ql))
-        .sort((a, b) => fuzzyScore(b, query) - fuzzyScore(a, query))
-        .slice(0, 25);
-    renderParkDropdown();
-});
-parkSearch.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
-parkSearch.addEventListener('focus', () => { if (parkResultsCache.length > 0) renderParkDropdown(); });
-document.addEventListener('click', e => {
-    if (!parkSearch.contains(e.target) && !parkDropdown.contains(e.target)) parkDropdown.hidden = true;
-});
-
-function fuzzyScore(name, q) {
-    if (!q) return 0;
-    const nameLower = name.toLowerCase();
-    const ql = q.toLowerCase();
-    if (nameLower === ql) return 1000;
-    if (nameLower.startsWith(ql)) return 900;
-    if (nameLower.includes(ql)) return 800;
-    let score = 0, qi = 0;
-    for (let ni = 0; ni < nameLower.length && qi < ql.length; ++ni) {
-        if (nameLower[ni] === ql[qi]) { score += 10; qi++; }
-    }
-    return score;
-}
-
-function renderParkDropdown() {
-    parkDropdown.innerHTML = '';
-    if (parkResultsCache.length === 0) { parkDropdown.hidden = true; return; }
-    parkResultsCache.forEach(parkName => {
-        const item = document.createElement('div');
-        item.className = 'combo-option';
-        const label = document.createElement('label');
-        label.style.display = 'flex';
-        label.style.alignItems = 'center';
-        label.style.gap = '8px';
-        label.style.margin = '0';
-        label.style.cursor = 'pointer';
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.checked = !!selectedParks[parkName];
-        checkbox.addEventListener('change', function (e) {
-            e.stopPropagation();
-            if (this.checked) {
-                selectedParks[parkName] = parkName;
-            } else {
-                delete selectedParks[parkName];
-            }
-            renderSelectedParks();
-        });
-        label.appendChild(checkbox);
-        label.appendChild(document.createTextNode(parkName));
-        item.appendChild(label);
-        parkDropdown.appendChild(item);
-    });
-    parkDropdown.hidden = false;
-}
-
-function updateMapCampgrounds() {
-    const selectedIds = new Set(Object.keys(selectedCampgrounds));
-    CampsiteMap.setCampgrounds(campgroundResultsCache, selectedIds, onMapMarkerToggle);
-}
-
-function onMapMarkerToggle(cgId, cgName) {
-    const nowSelected = !selectedCampgrounds[cgId];
-    if (nowSelected) {
-        selectedCampgrounds[cgId] = cgName;
     } else {
-        delete selectedCampgrounds[cgId];
+        selected.set(cg.id, cg.name);
     }
-    CampsiteMap.setSelected(cgId, nowSelected);
-    renderSelectedCampgrounds();
-    updateCampgroundBtnText();
-    if (!campgroundDropdown.hidden) renderCampgroundDropdown();
+    CampsiteMap.setSelected(cg.id, selected.has(cg.id));
+    renderSelected();
+    renderResults(false);
 }
 
-function renderSelectedParks() {
-    selectedParksListDiv.innerHTML = '';
-    CampsiteMap.setParks(Object.values(selectedParks));
-    Object.entries(selectedParks).forEach(([parkName]) => {
-        selectedParksListDiv.appendChild(pill(parkName, () => {
-            delete selectedParks[parkName];
-            renderSelectedParks();
-            refreshCampgroundsForSelectedParks();
-        }));
-    });
-
-    campgroundSection.style.display = '';
-    campgroundDropdownBtn.style.display = '';
-    refreshCampgroundsForSelectedParks();
-}
-
-function renderSelectedCampgrounds() {
-    selectedCampgroundsListDiv.innerHTML = '';
-    Object.entries(selectedCampgrounds).forEach(([cgId, cgName]) => {
-        const el = pill(cgName, () => {
-            delete selectedCampgrounds[cgId];
-            CampsiteMap.setSelected(cgId, false);
-            renderSelectedCampgrounds();
-            updateCampgroundBtnText();
+function renderSelected() {
+    selectedDiv.replaceChildren(...Array.from(selected, ([id, name]) => {
+        const el = pill(name, () => {
+            selected.delete(id);
+            CampsiteMap.setSelected(id, false);
+            renderSelected();
+            renderResults(false);
         });
-        el.addEventListener('mouseenter', () => CampsiteMap.highlight(cgId));
-        el.addEventListener('mouseleave', () => CampsiteMap.unhighlight(cgId, true));
-        selectedCampgroundsListDiv.appendChild(el);
-    });
+        el.addEventListener('mouseenter', () => CampsiteMap.highlight(id));
+        el.addEventListener('mouseleave', () => CampsiteMap.unhighlight(id, true));
+        return el;
+    }));
+    countNote.textContent = selected.size ? `${selected.size} of ${MAX_CAMPGROUNDS} selected` : '';
 }
 
-// Derives campgrounds for the currently selected parks entirely offline —
-// point-in-polygon against the bundled park boundaries and campground
-// bundle (CampsiteMap.campgroundsInParks) — no RIDB call.
-function refreshCampgroundsForSelectedParks() {
-    const parkNames = Object.values(selectedParks);
-    if (parkNames.length === 0) {
-        campgroundResultsCache = [];
-        campgroundDropdownBtn.disabled = true;
-        campgroundDropdown.hidden = true;
-        updateMapCampgrounds();
-        renderSelectedCampgrounds();
-        return;
+function campgroundRow(cg) {
+    const row = element('label', 'result-row');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = selected.has(cg.id);
+    box.addEventListener('change', () => { toggle(cg); box.checked = selected.has(cg.id); });
+    const body = element('span', 'result-body');
+    body.append(element('span', 'result-name', cg.name),
+        element('span', 'result-meta', [cg.area, cg.state].filter(Boolean).join(' · ')),
+        element('span', 'result-meta', typeSummary(cg)));
+    row.append(box, body);
+    row.addEventListener('mouseenter', () => CampsiteMap.highlight(cg.id));
+    row.addEventListener('mouseleave', () => CampsiteMap.unhighlight(cg.id, selected.has(cg.id)));
+    return row;
+}
+
+function areaRow(area) {
+    const row = element('button', 'result-row result-area');
+    row.type = 'button';
+    row.append(element('span', 'result-name', area.name),
+        element('span', 'result-meta', `${area.count} campground${area.count === 1 ? '' : 's'} →`));
+    row.addEventListener('click', () => { openArea = area.name; mapList = null; renderResults(true); });
+    return row;
+}
+
+function listHeader(title, backLabel) {
+    const header = element('div', 'result-header');
+    const back = element('button', 'btn btn-sm', backLabel);
+    back.type = 'button';
+    back.addEventListener('click', () => { openArea = null; mapList = null; renderResults(true); });
+    header.append(back, element('strong', '', title));
+    return header;
+}
+
+// Redraws the result list; `fit` also moves the map to the new results.
+function renderResults(fit) {
+    if (!catalog.length) return;
+    let shown = [];
+    const nodes = [];
+    const scroll = resultsDiv.scrollTop;
+
+    if (mapList) {
+        shown = CatalogSearch.inBounds(catalog, mapList, options());
+        nodes.push(listHeader(`${shown.length} in this map view`, 'Clear'));
+        nodes.push(...shown.slice(0, 100).map(campgroundRow));
+        if (shown.length > 100) nodes.push(element('p', 'result-note', 'Showing 100. Zoom in to narrow the list.'));
+    } else if (openArea) {
+        shown = CatalogSearch.inArea(catalog, openArea, options());
+        nodes.push(listHeader(openArea, '← Back'));
+        nodes.push(...shown.map(campgroundRow));
+        if (!shown.length) nodes.push(element('p', 'result-note', 'Nothing here matches those filters.'));
+    } else {
+        const found = CatalogSearch.search(catalog, searchInput.value, options());
+        shown = found.campgrounds;
+        if (found.areas.length) nodes.push(element('p', 'result-heading', 'Parks, forests and areas'), ...found.areas.map(areaRow));
+        if (shown.length) nodes.push(element('p', 'result-heading', 'Campgrounds'), ...shown.map(campgroundRow));
+        if (found.total > shown.length) nodes.push(element('p', 'result-note', `Showing ${shown.length} of ${found.total}. Type more to narrow.`));
+        if (searchInput.value.trim() && !found.areas.length && !shown.length) nodes.push(element('p', 'result-note', 'No campgrounds match.'));
     }
-    CampsiteMap.campgroundsInParks(parkNames).then(campgrounds => {
-        campgroundResultsCache = campgrounds;
-        // Deliberately does not prune selectedCampgrounds when a park pill
-        // is removed or a campground falls just outside the (~200m
-        // simplified) boundary polygon — an explicit campground selection
-        // is the user's choice and shouldn't silently vanish because of
-        // boundary-matching imprecision.
-        campgroundDropdownBtn.disabled = campgrounds.length === 0;
-        if (campgrounds.length === 0) campgroundDropdown.hidden = true;
-        if (!campgroundDropdown.hidden) renderCampgroundDropdown();
-        updateCampgroundBtnText();
-        renderSelectedCampgrounds();
-        updateMapCampgrounds();
-    });
+
+    resultsDiv.replaceChildren(...nodes);
+    resultsDiv.scrollTop = fit ? 0 : scroll;
+    if (!fit) return;
+    CampsiteMap.outlineArea(openArea);
+    const pins = new Map(shown.slice(0, MAX_MAP_PINS).map(cg => [cg.id, cg]));
+    catalog.filter(cg => selected.has(cg.id)).forEach(cg => pins.set(cg.id, cg));
+    CampsiteMap.setCampgrounds(Array.from(pins.values()), selected, toggle, typeSummary, !mapList);
 }
 
-campgroundDropdownBtn.addEventListener('click', () => {
-    renderCampgroundDropdown();
-    campgroundDropdown.hidden = false;
+searchInput.addEventListener('input', () => { openArea = null; mapList = null; renderResults(true); });
+searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+stateSelect.addEventListener('change', () => renderResults(true));
+document.querySelectorAll('input[name="site-type"]').forEach(i => i.addEventListener('change', () => renderResults(true)));
+document.getElementById('search-map-view').addEventListener('click', () => {
+    openArea = null;
+    mapList = CampsiteMap.bounds();
+    renderResults(true);
 });
-document.addEventListener('click', e => {
-    if (!campgroundDropdownBtn.contains(e.target) && !campgroundDropdown.contains(e.target)) campgroundDropdown.hidden = true;
+document.getElementById('toggle-map').addEventListener('click', e => {
+    const open = document.querySelector('.map-panel').classList.toggle('is-open');
+    e.target.textContent = open ? 'Hide map' : 'Show map';
+    if (open) { CampsiteMap.refresh(); renderResults(true); }
 });
 
-function renderCampgroundDropdown() {
-    campgroundDropdown.innerHTML = '';
-    if (!campgroundResultsCache || campgroundResultsCache.length === 0) {
-        campgroundDropdown.hidden = true;
-        return;
-    }
-    campgroundResultsCache.forEach(cg => {
-        const item = document.createElement('div');
-        item.className = 'combo-option';
-        const label = document.createElement('label');
-        label.style.display = 'flex';
-        label.style.alignItems = 'center';
-        label.style.gap = '8px';
-        label.style.margin = '0';
-        label.style.cursor = 'pointer';
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.checked = !!selectedCampgrounds[String(cg.id)];
-        checkbox.addEventListener('change', function (e) {
-            e.stopPropagation();
-            if (this.checked) {
-                selectedCampgrounds[String(cg.id)] = cg.name;
-            } else {
-                delete selectedCampgrounds[String(cg.id)];
-            }
-            CampsiteMap.setSelected(String(cg.id), this.checked);
-            updateCampgroundBtnText();
-            renderSelectedCampgrounds();
-        });
-        label.appendChild(checkbox);
-        label.appendChild(document.createTextNode(cg.name));
-        label.addEventListener('mouseenter', () => CampsiteMap.highlight(String(cg.id)));
-        label.addEventListener('mouseleave', () => CampsiteMap.unhighlight(String(cg.id), !!selectedCampgrounds[String(cg.id)]));
-        item.appendChild(label);
-        campgroundDropdown.appendChild(item);
-    });
-    campgroundDropdown.hidden = false;
-    updateCampgroundBtnText();
-}
-
-function updateCampgroundBtnText() {
-    const selected = Object.values(selectedCampgrounds);
-    campgroundDropdownBtn.textContent = selected.length > 0 ? selected.join(', ') : 'Select campgrounds…';
+function loadCatalog() {
+    setStatusNote('Loading campgrounds…');
+    fetch(API_ENDPOINTS.catalog)
+        .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(data => {
+            catalog = CatalogSearch.prepare(data.campgrounds || []);
+            if (!catalog.length) { setStatusNote('The campground list has not been built yet.'); return; }
+            CatalogSearch.states(catalog).forEach(state => stateSelect.add(new Option(state, state)));
+            resultsDiv.replaceChildren();
+            renderResults(true);
+        })
+        .catch(() => setStatusNote('Could not load campgrounds. Reload the page to try again.'));
 }
 
 // --- Email pillfield ---
@@ -273,7 +222,6 @@ function wireSegmented(id) {
     });
 }
 wireSegmented('partial-toggle');
-wireSegmented('tents-toggle');
 function segmentedValue(id) {
     return document.getElementById(id).dataset.checked === 'true';
 }
@@ -287,8 +235,8 @@ const picker = new Litepicker({
     singleMode: false,
     format: 'YYYY-MM-DD',
     tooltip: true,
-    numberOfColumns: 2,
-    numberOfMonths: 2,
+    numberOfColumns: window.innerWidth > 640 ? 2 : 1,
+    numberOfMonths: window.innerWidth > 640 ? 2 : 1,
     autoApply: true,
     tooltipText: totalDays => {
         if (!totalDays || totalDays <= 1) return '';
@@ -321,7 +269,24 @@ dateRangeInput.addEventListener('input', () => {
 });
 
 function showStatus(message, kind) {
-    document.getElementById('submit-status').innerHTML = `<div class="alert alert-${kind}">${message}</div>`;
+    const box = document.createElement('div');
+    box.className = `alert alert-${kind}`;
+    box.textContent = message;
+    document.getElementById('submit-status').replaceChildren(box);
+}
+
+// The saved format is {name: id}, so same-named campgrounds need telling apart.
+function campgroundsByName() {
+    const byName = {};
+    selected.forEach((name, id) => {
+        let key = name;
+        if (key in byName) {
+            const area = (catalog.find(c => c.id === id) || {}).area;
+            key = area && !(`${name} (${area})` in byName) ? `${name} (${area})` : `${name} (${id})`;
+        }
+        byName[key] = id;
+    });
+    return byName;
 }
 
 // --- Submit ---
@@ -334,90 +299,58 @@ document.getElementById('campsite-form').addEventListener('submit', function (e)
         renderEmailList();
         emailInput.value = '';
     }
-
     if (emailList.length === 0) {
         showStatus('Please enter at least one valid email.', 'danger');
         emailInput.focus();
         return;
     }
-    if (Object.keys(selectedCampgrounds).length === 0) {
+    if (selected.size === 0) {
         showStatus('Please select at least one campground.', 'danger');
         return;
     }
 
-    const userName = document.getElementById('user-name').value.trim();
-    const endpoint = (EDIT_MODE && typeof PREPOP_CONFIG !== 'undefined') ? UPDATE_ENDPOINT : API_ENDPOINTS.addConfig;
-
-    const nationalParksDict = {};
-    Object.entries(selectedParks).forEach(([parkId, parkName]) => { nationalParksDict[parkName] = String(parkId); });
-
-    const campgroundsDict = {};
-    Object.keys(selectedCampgrounds).forEach(cgId => { campgroundsDict[selectedCampgrounds[cgId]] = String(cgId); });
-
     const configValue = {
-        name: userName,
+        name: document.getElementById('user-name').value.trim(),
         start_date: startDate,
         end_date: endDate,
-        national_parks: nationalParksDict,
-        campgrounds: campgroundsDict,
+        campgrounds: campgroundsByName(),
         email_to: emailList,
         partial: segmentedValue('partial-toggle'),
-        tents_permitted: segmentedValue('tents-toggle'),
-        active: true
+        tents_permitted: document.getElementById('tents-required').checked,
+        site_types: chosenTypes(),
+        vehicle_length: document.getElementById('vehicle-length').value || null,
     };
+    if (!EDIT_MODE) configValue.active = true;
 
-    fetch(endpoint, {
+    fetch(EDIT_MODE ? UPDATE_ENDPOINT : API_ENDPOINTS.addConfig, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ value: configValue })
     })
         .then(response => response.json().then(body => {
-            if (!response.ok) throw new Error(body.error || 'Error saving config.');
+            if (!response.ok) throw new Error(body.error || 'Error saving alert.');
             return body;
         }))
-        .then(body => showStatus(body.warning || 'Submitted!', body.warning ? 'danger' : 'success'))
-        .catch(err => showStatus(err instanceof SyntaxError ? 'Error saving config.' : err.message, 'danger'));
+        .then(body => showStatus(body.warning || 'Saved!', body.warning ? 'danger' : 'success'))
+        .catch(err => showStatus(err instanceof SyntaxError ? 'Error saving alert.' : err.message, 'danger'));
 });
 
-// --- Prepopulation (edit mode) ---
+// --- Startup and prepopulation (edit mode) ---
 document.addEventListener('DOMContentLoaded', function () {
     CampsiteMap.init('campsite-map');
-    campgroundSection.style.display = '';
-    campgroundDropdownBtn.style.display = '';
-    campgroundDropdownBtn.disabled = true;
-    campgroundDropdownBtn.textContent = 'Select campgrounds…';
-
-    if (!EDIT_MODE || typeof PREPOP_CONFIG === 'undefined') return;
-
-    if (PREPOP_CONFIG.national_parks && typeof PREPOP_CONFIG.national_parks === 'object') {
-        // Saved configs store {parkName: <old RIDB RecAreaID>} from before the
-        // offline-search switch; only the name matters now (boundary/campground
-        // matching is name-based), so the old id is simply ignored here.
-        Object.keys(PREPOP_CONFIG.national_parks).forEach(parkName => {
-            selectedParks[parkName] = parkName;
-        });
-        if (PREPOP_CONFIG.campgrounds) {
-            Object.entries(PREPOP_CONFIG.campgrounds).forEach(([cgName, cgId]) => {
-                selectedCampgrounds[String(cgId)] = cgName;
-            });
-            renderSelectedCampgrounds();
-        }
-        renderSelectedParks();
-    }
-
-    if (Array.isArray(PREPOP_CONFIG.email_to)) {
-        emailList = PREPOP_CONFIG.email_to.slice();
+    if (EDIT_MODE && typeof PREPOP_CONFIG !== 'undefined') {
+        Object.entries(PREPOP_CONFIG.campgrounds || {}).forEach(([name, id]) => selected.set(String(id), name));
+        renderSelected();
+        emailList = (PREPOP_CONFIG.email_to || []).slice();
         renderEmailList();
-    }
-
-    if (PREPOP_CONFIG.start_date && PREPOP_CONFIG.end_date) {
-        setTimeout(() => {
-            if (window.picker) {
-                window.picker.setDateRange(PREPOP_CONFIG.start_date, PREPOP_CONFIG.end_date);
+        if (PREPOP_CONFIG.start_date && PREPOP_CONFIG.end_date) {
+            setTimeout(() => {
+                picker.setDateRange(PREPOP_CONFIG.start_date, PREPOP_CONFIG.end_date);
                 updateDateRangeInput(dayjs(PREPOP_CONFIG.start_date), dayjs(PREPOP_CONFIG.end_date));
-            }
-        }, 200);
+            }, 200);
+        }
     }
+    loadCatalog();
 });
 
 // --- Delete (edit mode) ---

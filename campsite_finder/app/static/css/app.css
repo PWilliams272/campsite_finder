@@ -493,3 +493,96 @@ main {
   font-size: var(--fs-xs);
   color: var(--lg-text-2);
 }
+
+/* ---------- Campground search ---------- */
+
+.search-row { display: flex; gap: 8px; }
+.search-row input { flex: 1; min-width: 0; }
+.search-row select { width: 38%; min-width: 0; }
+
+.search-row input, .search-row select, #vehicle-length {
+  min-height: 44px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 16px; /* below 16px iOS zooms the page on focus */
+  background: var(--lg-surface);
+  color: var(--lg-text);
+  border: 1px solid var(--lg-border);
+  border-radius: var(--lg-radius-md);
+}
+
+.search-actions { margin-top: 8px; }
+.search-results { max-height: 360px; overflow: auto; margin-top: 8px; }
+.search-results:not(:empty) { border: 1px solid var(--lg-border); border-radius: var(--lg-radius-md); }
+
+.result-heading, .result-note {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: var(--fs-xs);
+  color: var(--lg-text-3);
+  font-weight: 700;
+}
+
+.result-header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: var(--fs-sm); }
+
+.search-results .result-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid var(--lg-border);
+  background: transparent;
+  color: var(--lg-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-results .result-row:hover { background: var(--lg-active); }
+.search-results .result-area { flex-direction: column; gap: 0; }
+.result-row input { width: 20px; height: 20px; margin: 0; flex: 0 0 auto; }
+.result-body { display: flex; flex-direction: column; }
+.result-name { font-size: var(--fs-sm); font-weight: 600; }
+.result-meta { font-size: var(--fs-xs); color: var(--lg-text-3); font-weight: 400; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { margin: 0; cursor: pointer; }
+.chip input { position: absolute; opacity: 0; }
+.chip span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--lg-border);
+  border-radius: 999px;
+  font-size: var(--fs-sm);
+}
+.chip input:checked + span { background: var(--lg-gold); border-color: var(--lg-gold); color: #fff; }
+.chip input:focus-visible + span { box-shadow: 0 0 0 3px var(--lg-gold-soft); }
+
+.check-row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+
+#toggle-map { display: none; }
+
+/* ---------- Phones and narrow windows ---------- */
+
+@media (max-width: 900px) {
+  .form-map-layout { grid-template-columns: minmax(0, 1fr); }
+  .form-map-layout > .card { min-width: 0; }
+  #toggle-map { display: inline-flex; }
+  .map-panel { display: none; order: -1; }
+  .map-panel.is-open { display: block; position: sticky; top: 0; z-index: 10; }
+  .map-panel.is-open #campsite-map { height: 45vh; }
+}
+
+@media (max-width: 640px) {
+  input, select, .combo-input, .search-row input { font-size: 16px !important; }
+  .btn, .btn-sm, .segmented button, .chip span { min-height: 44px; }
+  .pill { white-space: normal; padding-block: 2px; }
+  .pill-remove { width: 36px; height: 36px; font-size: 18px; }
+  .config-card-head { flex-wrap: wrap; }
+  .config-meta { grid-template-columns: 1fr; }
+}

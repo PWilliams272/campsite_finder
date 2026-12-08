@@ -16,14 +16,6 @@
     <dl class="config-meta">
         <dt>Submission ID</dt>
         <dd><code>{{ uuid }}</code></dd>
-        <dt>National Parks</dt>
-        <dd>
-            {% if conf.national_parks %}
-            <ul class="meta-list">
-                {% for name in conf.national_parks.keys() %}<li>{{ name }}</li>{% endfor %}
-            </ul>
-            {% else %}<em>None</em>{% endif %}
-        </dd>
         <dt>Campgrounds</dt>
         <dd>
             {% if campground_groups %}
@@ -52,7 +44,10 @@
         </dd>
         <dt>Partial availability?</dt>
         <dd>{{ 'Yes' if conf.partial else 'No' }}</dd>
-        <dt>Tents permitted only?</dt>
+        <dt>Site types</dt>
+        <dd>{% for t in conf.site_types or [] %}{{ site_type_labels.get(t, t) }}{{ ', ' if not loop.last }}{% else %}Any{% endfor %}</dd>
+        {% if conf.vehicle_length %}<dt>Vehicle length</dt><dd>{{ conf.vehicle_length }} ft</dd>{% endif %}
+        <dt>Must allow tents?</dt>
         <dd>{{ 'Yes' if conf.tents_permitted else 'No' }}</dd>
     </dl>
 </div>

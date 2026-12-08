@@ -6,14 +6,17 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 PARTIAL_SUFFIX = '\x00partial'
-RESULT_COLUMNS = ['CampgroundName', 'CampsiteName', 'CampsiteID', 'Available']
+RESULT_COLUMNS = ['CampgroundName', 'CampsiteName', 'CampsiteID', 'Available', 'Category']
+NEVER_ALERT = ('management', 'day_use')
 
 def check_available(params):
     """
     Checks current campsite availability based on given parameters.
 
     Args:
-        params (dict): Must include 'campgrounds', 'start_date', and optionally 'end_date', 'TentsPermitted', 'Partial'.
+        params (dict): Must include 'campgrounds' and 'start_date'; optionally 'end_date', 'partial',
+            'tents_permitted', 'site_types' (categories to keep; empty means any) and
+            'vehicle_length' (feet; sites that don't state a long enough limit are dropped).
 
     Returns:
         pd.DataFrame: DataFrame listing available campsites with relevant columns.
@@ -40,6 +43,11 @@ def check_available(params):
             failed.append(campground_name)
             continue
         df = df[df['CampsiteReservable']]
+        df = df[~df['Category'].isin(NEVER_ALERT)]
+        if params.get('site_types'):
+            df = df[df['Category'].isin(params['site_types'])]
+        if params.get('vehicle_length'):
+            df = df[df['MaxVehicleLength'] >= params['vehicle_length']]
         if params.get('tents_permitted', True):
             df = df[df['TentsPermitted'] == True]
         if params.get('partial'):
@@ -66,8 +74,8 @@ def carry_over_failed(current, previous, failed_campgrounds):
     if kept.empty:
         return current
     if current.empty:
-        return kept[RESULT_COLUMNS].copy()
-    return pd.concat([current, kept[RESULT_COLUMNS]])
+        return kept.reindex(columns=RESULT_COLUMNS)
+    return pd.concat([current, kept.reindex(columns=RESULT_COLUMNS)])
 
 def check_for_changes(data, old_data):
     """

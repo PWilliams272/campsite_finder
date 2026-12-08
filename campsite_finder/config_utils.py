@@ -1,6 +1,7 @@
 import re
 from datetime import date
 from .data_io import load_config, save_config
+from .site_types import LABELS
 
 MAX_RECIPIENTS = 5
 MAX_CAMPGROUNDS = 20
@@ -36,6 +37,13 @@ def validate_config_value(conf):
         return 'The end date must be after the start date.'
     return None
 
+def _positive_int(value):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if 0 < number <= 100 else None
+
 def normalize_config_value(value, existing=None):
     """
     Build a clean, schema-consistent config value from form input, merged
@@ -55,6 +63,8 @@ def normalize_config_value(value, existing=None):
         'partial': value.get('partial', existing.get('partial', False)),
         'tents_permitted': value.get('tents_permitted', existing.get('tents_permitted', False)),
         'active': value.get('active', existing.get('active', True)),
+        'site_types': [t for t in (value.get('site_types', existing.get('site_types')) or []) if t in LABELS],
+        'vehicle_length': _positive_int(value.get('vehicle_length', existing.get('vehicle_length'))),
         # Set once at creation from the site's forwarded auth identity, never
         # overwritten on edit — edit access itself is governed by the signed
         # per-config token (see app/access_tokens.py), not by owner_id.
@@ -66,45 +76,23 @@ def normalize_config_value(value, existing=None):
         'owner_username': existing.get('owner_username', value.get('owner_username')),
     }
 
-def group_campgrounds_by_park(conf):
+def group_campgrounds_by_area(conf, catalog_by_id):
     """
-    Groups a config's campgrounds by which national park they belong to, for
-    display. Configs don't store this association directly (campgrounds is a
-    flat {name: id} dict), so for the common single-park case it's trivial;
-    a multi-park config needs a live RIDB lookup per park to determine
-    membership (same call the campground picker itself uses).
+    Groups a config's campgrounds by park or forest, for display.
+
+    Args:
+        conf (dict): A saved config; 'campgrounds' is {name: id}.
+        catalog_by_id (dict): {id: catalog entry}.
 
     Returns:
-        list[tuple[str or None, list[tuple[str, str]]]]: (park_name, [(campground_name, campground_id), ...]),
-        park_name is None for campgrounds that couldn't be matched to any
-        selected park (e.g. a lookup failure) or when no park is on file.
+        list[tuple[str or None, list[tuple[str, str]]]]: (area, [(name, id), ...]) in
+        first-seen order; area is None for campgrounds not in the catalog.
     """
-    parks = conf.get('national_parks') or {}
-    campgrounds = list((conf.get('campgrounds') or {}).items())
-    if not campgrounds:
-        return []
-    if len(parks) <= 1:
-        label = next(iter(parks), None)
-        return [(label, campgrounds)]
-
-    from campsite_finder.recreationgov import get_park_campgrounds_from_id
-    groups = []
-    assigned_ids = set()
-    for park_name, park_id in parks.items():
-        try:
-            df = get_park_campgrounds_from_id(park_id)
-            park_campground_ids = set(df['FacilityID'].astype(str))
-        except Exception:
-            park_campground_ids = set()
-        matched = [(name, cg_id) for name, cg_id in campgrounds if cg_id in park_campground_ids]
-        if matched:
-            groups.append((park_name, matched))
-            assigned_ids.update(cg_id for _, cg_id in matched)
-
-    leftover = [(name, cg_id) for name, cg_id in campgrounds if cg_id not in assigned_ids]
-    if leftover:
-        groups.append((None, leftover))
-    return groups
+    groups = {}
+    for name, campground_id in (conf.get('campgrounds') or {}).items():
+        area = catalog_by_id.get(str(campground_id), {}).get('area') or None
+        groups.setdefault(area, []).append((name, campground_id))
+    return list(groups.items())
 
 def read_config(key=None):
     """

@@ -19,27 +19,34 @@
         </div>
 
         <div class="field">
-            <label for="park-search">Search National Parks</label>
-            <div class="combo-select" id="park-combo">
-                <div class="combo-control">
-                    <input type="text" id="park-search" class="combo-input" placeholder="Type to search…" autocomplete="off">
-                </div>
-                <div id="park-dropdown" class="combo-panel" hidden></div>
+            <label for="campground-search">Where</label>
+            <div class="search-row">
+                <input type="search" id="campground-search" placeholder="Campground, park, forest or lake" autocomplete="off">
+                <select id="state-filter" aria-label="State"><option value="">All states</option></select>
             </div>
-            <div id="selected-parks-list" class="pillfield"></div>
+            <div class="btn-row search-actions">
+                <button type="button" class="btn btn-sm" id="search-map-view">List what's on the map</button>
+                <button type="button" class="btn btn-sm" id="toggle-map">Show map</button>
+            </div>
+            <div id="search-results" class="search-results" aria-live="polite"></div>
+            <div id="selected-campgrounds-list" class="pillfield"></div>
+            <p class="section-note" id="selected-count"></p>
         </div>
 
-        <div id="campgrounds-section" class="field" style="display:none;">
-            <label>Select Campgrounds</label>
-            <div class="combo-select" id="campground-combo">
-                <div class="combo-control">
-                    <button type="button" id="campground-dropdown-btn" class="combo-input" style="text-align:left; cursor:pointer; display:none;">
-                        Select campgrounds…
-                    </button>
-                </div>
-                <div id="campground-dropdown" class="combo-panel" hidden></div>
+        <div class="field">
+            <label>Site types</label>
+            <div class="chips">
+                {% for key, label in site_type_labels.items() if key != 'other' %}
+                <label class="chip"><input type="checkbox" name="site-type" value="{{ key }}"
+                    {% if edit_mode and key in (config.site_types or []) %}checked{% endif %}><span>{{ label }}</span></label>
+                {% endfor %}
             </div>
-            <div id="selected-campgrounds-list" class="pillfield"></div>
+            <p class="section-note">Leave all unticked to accept any type.</p>
+            <label class="check-row"><input type="checkbox" id="tents-required"
+                {% if edit_mode and config.tents_permitted %}checked{% endif %}> Site must allow tents</label>
+            <label for="vehicle-length">Vehicle length in feet (optional)</label>
+            <input type="number" id="vehicle-length" min="1" max="100" inputmode="numeric"
+                value="{{ config.vehicle_length if edit_mode and config.vehicle_length else '' }}">
         </div>
 
         <div class="field">
@@ -67,14 +74,6 @@
             <p class="section-note">Include sites available for only part of the requested date range.</p>
         </div>
 
-        <div class="field">
-            <label>Tent sites</label>
-            <div class="segmented" id="tents-toggle" data-checked="{{ 'true' if edit_mode and config.tents_permitted else 'false' }}">
-                <button type="button" data-value="false" aria-pressed="{{ 'false' if edit_mode and config.tents_permitted else 'true' }}">Any site</button>
-                <button type="button" data-value="true" aria-pressed="{{ 'true' if edit_mode and config.tents_permitted else 'false' }}">Tent-permitted only</button>
-            </div>
-        </div>
-
         <div class="btn-row">
             <button type="submit" class="btn btn-primary">{{ 'Update' if edit_mode else 'Submit' }}</button>
             {% if edit_mode %}
@@ -87,19 +86,18 @@
 
 <div class="card map-panel">
     <div id="campsite-map"></div>
-    <p class="section-note" id="map-note">Search and select a park to see its campgrounds on the map.</p>
+    <p class="section-note">Tap a pin to add or remove that campground.</p>
 </div>
 </div>
 
 <script>
     const API_ENDPOINTS = {
-        parks: "{{ url_for('campsite_finder.api_parks') }}",
-        campgrounds: "{{ url_for('campsite_finder.api_campgrounds') }}",
+        catalog: {% if edit_mode %}"{{ url_for('campsite_finder.edit_catalog', uuid=uuid) }}?token=" + encodeURIComponent({{ access_token|tojson }}){% else %}"{{ url_for('campsite_finder.api_catalog') }}"{% endif %},
         addConfig: "{{ url_for('campsite_finder.add_config_route') }}",
         amenitiesTemplate: "{{ url_for('campsite_finder.api_campground_amenities', facility_id='__ID__') }}",
-        parkBoundaries: "{{ url_for('campsite_finder.static', filename='data/nps_boundaries.geojson') }}",
-        campgroundsBundle: "{{ url_for('campsite_finder.static', filename='data/campgrounds.json') }}"
+        parkBoundaries: "{{ url_for('campsite_finder.static', filename='data/nps_boundaries.geojson') }}"
     };
+    const SITE_TYPE_LABELS = {{ site_type_labels|tojson }};
     const EDIT_MODE = {{ 'true' if edit_mode else 'false' }};
     {% if edit_mode %}
     const PREPOP_CONFIG = {{ config|tojson|safe }};
@@ -113,6 +111,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/litepicker@2.0.11/dist/litepicker.css"/>
 <script src="https://cdn.jsdelivr.net/npm/litepicker@2.0.11/dist/litepicker.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="{{ static_url('js/search.js') }}"></script>
 <script src="{{ static_url('js/map.js') }}"></script>
 <script src="{{ static_url('js/config_form.js') }}"></script>
 {% endblock %}

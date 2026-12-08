@@ -45,23 +45,22 @@ jobs:
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
           AWS_DEFAULT_REGION: us-east-2
           LAMBDA_FUNCTION_NAME: campsite_finder
+          CATALOG_FUNCTION_NAME: campsite_finder_catalog
           CAMPSITE_FINDER_DOMAIN: ${{ secrets.CAMPSITE_FINDER_DOMAIN }}
         run: |
-          for i in {1..5}; do
-            set +e
-            aws lambda update-function-code \
-              --function-name "$LAMBDA_FUNCTION_NAME" \
-              --zip-file fileb://function.zip \
-              --publish
-            STATUS=$?
-            set -e
-            if [ $STATUS -eq 0 ]; then
-              echo "Deployment successful"
-              exit 0
-            else
+          # Both functions run the same package: the alert checker and the
+          # weekly catalog refresh (handler campsite_finder.catalog.lambda_handler).
+          for fn in "$LAMBDA_FUNCTION_NAME" "$CATALOG_FUNCTION_NAME"; do
+            deployed=
+            for i in {1..5}; do
+              if aws lambda update-function-code --function-name "$fn" \
+                  --zip-file fileb://function.zip --publish > /dev/null; then
+                echo "Deployed $fn"
+                deployed=1
+                break
+              fi
               echo "Resource conflict or other error, retrying in 30 seconds... (Attempt $i/5)"
               sleep 30
-            fi
+            done
+            [ -n "$deployed" ] || { echo "Failed to deploy $fn after retries"; exit 1; }
           done
-          echo "Failed to deploy after retries"
-          exit 1

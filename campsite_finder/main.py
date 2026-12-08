@@ -5,6 +5,7 @@ import pandas as pd
 from .data_io import load_config, save_config, load_pickle, save_pickle
 from .availability import check_available, check_for_changes, carry_over_failed, prune_expired_notifications, apply_cooldown, record_notifications
 from .notify import format_email, send_email
+from .site_types import LABELS
 from .settings import get_notification_cooldown_minutes
 from .access_tokens import build_edit_url, build_quick_disable_url
 
@@ -30,7 +31,8 @@ def disable_expired_configs(config):
 def search_fingerprint(params):
     """Identifies what an alert is searching for, so saved state from an
     earlier version of the same alert can be recognised and discarded."""
-    fields = ('start_date', 'end_date', 'campgrounds', 'partial', 'tents_permitted')
+    fields = ('start_date', 'end_date', 'campgrounds', 'partial', 'tents_permitted',
+              'site_types', 'vehicle_length')
     return json.dumps({f: params.get(f) for f in fields}, sort_keys=True)
 
 def load_state(key, default):
@@ -80,7 +82,11 @@ def process_config_key(key, params):
         params = dict(params)  # copy to avoid mutating original
         params['edit_url'] = build_edit_url(key)
         params['quick_disable_url'] = build_quick_disable_url(key)
-    body = format_email(new_full_avail, new_partial_avail, params, site_ids)
+    site_labels = {}
+    for row in current_availability.itertuples():
+        if isinstance(row.Category, str) and row.Category in LABELS:
+            site_labels.setdefault(row.CampgroundName, {})[row.CampsiteName] = LABELS[row.Category]
+    body = format_email(new_full_avail, new_partial_avail, params, site_ids, site_labels)
     if body:
         send_email("New Campsites Available!", body, email_to)
         notified_state = record_notifications(notified_state, new_full_avail, new_partial_avail)

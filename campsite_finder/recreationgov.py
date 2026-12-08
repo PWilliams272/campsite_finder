@@ -2,6 +2,7 @@ import os
 from datetime import datetime, timedelta
 import pandas as pd
 import requests
+from .site_types import categorize
 
 API_KEY = os.environ.get("RECREATION_GOV_API_KEY")
 if not API_KEY:
@@ -36,40 +37,6 @@ def _format_date(date):
         raise ValueError(f"Cannot parse date string: {date}")
     raise TypeError(f"Date must be str or datetime, got {type(date)}")
 
-def national_park_search(name):
-    """
-    Searches for national parks by name using the Recreation.gov API.
-
-    Args:
-        name (str): Name or partial name of the park.
-
-    Returns:
-        pd.DataFrame: DataFrame of matching parks.
-    """
-    headers = {'apikey': API_KEY}
-    # limit keeps the response (and search latency) small — the frontend
-    # only ever shows a short dropdown, not the full match set.
-    params = {'query': name, 'limit': 25}
-    response = requests.get(BASE_URL + 'recareas', params=params, headers=headers)
-    results = pd.DataFrame(response.json()['RECDATA'])
-    return results
-
-def get_park_campgrounds_from_id(park_id):
-    """
-    Retrieves all campgrounds for a given park area ID.
-
-    Args:
-        park_id (int or str): The park area ID.
-
-    Returns:
-        pd.DataFrame: DataFrame of campgrounds and their details.
-    """
-    headers = {'apikey': API_KEY}
-    response = requests.get(BASE_URL + f'recareas/{park_id}/facilities', headers=headers)
-    df = pd.DataFrame(response.json()['RECDATA'])
-    df = df[df['FacilityTypeDescription'] == 'Campground'].reset_index(drop=True)
-    return df[['FacilityName', 'FacilityID', 'FacilityTypeDescription', 'Reservable', 'FacilityLatitude', 'FacilityLongitude']]
-
 AMENITY_KEYWORDS = {
     'toilets': ['flush toilet', 'vault toilet', 'pit toilet', 'restroom'],
     'potable_water': ['drinking water', 'potable water'],
@@ -99,6 +66,12 @@ def get_facility_amenities(campground_id):
     flags = {key: any(kw in description for kw in keywords) for key, keywords in AMENITY_KEYWORDS.items()}
     flags['description_source'] = bool(description)
     return flags
+
+def _max_vehicle_length(site):
+    """Longest vehicle (feet) any permitted non-tent equipment allows; 0 if unstated."""
+    lengths = [int(e.get('MaxLength') or 0) for e in site.get('PERMITTEDEQUIPMENT') or []
+               if (e.get('EquipmentName') or '').lower() != 'tent']
+    return max(lengths, default=0)
 
 def get_campground_data(campground_id):
     """
@@ -138,6 +111,8 @@ def get_campground_data(campground_id):
             'TentsPermitted': 'tent' in [equip['EquipmentName'].lower() for equip in site.get('PERMITTEDEQUIPMENT', [])],
             'TypeOfUse': site.get('TypeOfUse'),
         }
+        row['Category'] = categorize(site.get('CampsiteType'), site.get('TypeOfUse'))
+        row['MaxVehicleLength'] = _max_vehicle_length(site)
         row.update(attribute_dict)
         rows.append(row)
     return pd.DataFrame(rows)
