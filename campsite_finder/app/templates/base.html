@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Campsite Finder{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('campsite_finder.static', filename='css/tokens.css') }}">
-    <link rel="stylesheet" href="{{ url_for('campsite_finder.static', filename='css/app.css') }}">
+    <link rel="stylesheet" href="{{ static_url('css/tokens.css') }}">
+    <link rel="stylesheet" href="{{ static_url('css/app.css') }}">
     {% block head %}{% endblock %}
 </head>
 <body>

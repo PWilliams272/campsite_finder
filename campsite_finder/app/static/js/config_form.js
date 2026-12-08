@@ -47,7 +47,7 @@ function options() {
 function typeSummary(cg) {
     if (!cg.types) return cg.sites ? `${cg.sites} site${cg.sites === 1 ? '' : 's'}` : '';
     return Object.keys(SITE_TYPE_LABELS).filter(t => cg.types[t])
-        .map(t => SITE_TYPE_LABELS[t] + ' ' + cg.types[t]).join(' · ');
+        .map(t => SITE_TYPE_LABELS[t] + ' ' + cg.types[t]).join(' · ') || 'No bookable sites listed';
 }
 
 function setStatusNote(text) {
