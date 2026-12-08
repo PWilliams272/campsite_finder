@@ -2,7 +2,7 @@ import os
 from datetime import datetime, timedelta
 import pandas as pd
 import requests
-from .site_types import categorize
+from .site_types import categorize_site
 
 API_KEY = os.environ.get("RECREATION_GOV_API_KEY")
 if not API_KEY:
@@ -36,36 +36,6 @@ def _format_date(date):
                 continue
         raise ValueError(f"Cannot parse date string: {date}")
     raise TypeError(f"Date must be str or datetime, got {type(date)}")
-
-AMENITY_KEYWORDS = {
-    'toilets': ['flush toilet', 'vault toilet', 'pit toilet', 'restroom'],
-    'potable_water': ['drinking water', 'potable water'],
-    'showers': ['shower'],
-    'dump_station': ['dump station'],
-    'hookups': ['hookup', 'hook-up'],
-}
-
-def get_facility_amenities(campground_id):
-    """
-    Best-effort amenity flags (toilets, potable water, showers, dump station,
-    hookups) for a campground, derived from RIDB's free-text
-    FacilityDescription via keyword matching — RIDB has no structured
-    amenity field at the facility or campsite level.
-
-    Args:
-        campground_id (int or str): Campground facility ID.
-
-    Returns:
-        dict: {amenity_key: bool}, plus 'description_source': bool
-        (whether a description was available to search at all).
-    """
-    headers = {'apikey': API_KEY}
-    response = requests.get(BASE_URL + f'facilities/{campground_id}', headers=headers)
-    data = response.json()
-    description = (data.get('FacilityDescription') or '').lower()
-    flags = {key: any(kw in description for kw in keywords) for key, keywords in AMENITY_KEYWORDS.items()}
-    flags['description_source'] = bool(description)
-    return flags
 
 def _max_vehicle_length(site):
     """Longest vehicle (feet) any permitted non-tent equipment allows; 0 if unstated."""
@@ -111,11 +81,38 @@ def get_campground_data(campground_id):
             'TentsPermitted': 'tent' in [equip['EquipmentName'].lower() for equip in site.get('PERMITTEDEQUIPMENT', [])],
             'TypeOfUse': site.get('TypeOfUse'),
         }
-        row['Category'] = categorize(site.get('CampsiteType'), site.get('TypeOfUse'))
+        row['Category'] = categorize_site(site)
         row['MaxVehicleLength'] = _max_vehicle_length(site)
         row.update(attribute_dict)
         rows.append(row)
     return pd.DataFrame(rows)
+
+def month_starts(start_date, end_date):
+    """First day of every month containing a night in [start_date, end_date)."""
+    months = []
+    cursor = start_date.replace(day=1)
+    while cursor < end_date:
+        months.append(cursor)
+        cursor = (cursor + timedelta(days=32)).replace(day=1)
+    return months
+
+def fetch_month(campground_id, month_start):
+    """
+    One month of recreation.gov's availability feed.
+
+    Returns:
+        dict: {campsite_id: {'availabilities': {'YYYY-MM-DDT00:00:00Z': status}, ...}}
+    """
+    headers = {'User-Agent': 'Mozilla/5.0 (compatible; CampFinderBot/1.0)'}
+    date_str = f"{month_start.year}-{month_start.month:02d}-01T00%3A00%3A00.000Z"
+    response = requests.get(f"{BASE_AVAIL_URL}{campground_id}/month?start_date={date_str}",
+                            headers=headers, timeout=REQUEST_TIMEOUT)
+    response.raise_for_status()
+    return response.json()['campsites']
+
+def night_key(date):
+    """The availability feed's key for one night."""
+    return f"{date.strftime('%Y-%m-%d')}T00:00:00Z"
 
 def get_campground_availability(campground_id, start_date, end_date=None):
     """
@@ -128,55 +125,34 @@ def get_campground_availability(campground_id, start_date, end_date=None):
 
     Returns:
         pd.DataFrame: DataFrame of campsite availability for the requested dates.
+        'Available' is Available, Partial or Unavailable; 'Nights' lists the
+        open nights as comma-separated ISO dates.
     """
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (compatible; CampFinderBot/1.0)'
-    }
     start_date = _format_date(start_date)
     if end_date is None:
         end_date = start_date + timedelta(days=1)
     else:
         end_date = _format_date(end_date)
-    n_days = (end_date - start_date).days
+    nights = [start_date + timedelta(days=i) for i in range((end_date - start_date).days)]
 
-    month_starts = []
-    cursor = start_date.replace(day=1)
-    while cursor < end_date:
-        month_starts.append(cursor)
-        if cursor.month == 12:
-            cursor = cursor.replace(year=cursor.year+1, month=1)
-        else:
-            cursor = cursor.replace(month=cursor.month+1)
-    
     availability_data = {}
-    for month_start in month_starts:
-        date_str = f"{month_start.year}-{month_start.month:02d}-01T00%3A00%3A00.000Z"
-        full_url = f"{BASE_AVAIL_URL}{campground_id}/month?start_date={date_str}"
-        response = requests.get(full_url, headers=headers, timeout=REQUEST_TIMEOUT)
-        response.raise_for_status()
-        month_data = response.json()
-        for campsite_id, site_data in month_data['campsites'].items():
+    for month_start in month_starts(start_date, end_date):
+        for campsite_id, site_data in fetch_month(campground_id, month_start).items():
             if campsite_id not in availability_data:
                 availability_data[campsite_id] = site_data
             else:
                 availability_data[campsite_id]['availabilities'].update(site_data['availabilities'])
 
     df = get_campground_data(campground_id).set_index('CampsiteID')
+    df['Available'] = 'Unavailable'
+    df['Nights'] = ''
 
     for campsite_id, site_data in availability_data.items():
         if campsite_id not in df.index:
             continue
-        available_days = 0
-        for i in range(n_days):
-            date = start_date + timedelta(days=i)
-            key = f"{date.strftime('%Y-%m-%d')}T00:00:00Z"
-            if site_data['availabilities'].get(key) == 'Available':
-                available_days += 1
-        if available_days == n_days:
-            status = "Available"
-        elif available_days == 0:
-            status = "Unavailable"
-        else:
-            status = "Partial"
-        df.loc[campsite_id, 'Available'] = status
+        open_nights = [n.strftime('%Y-%m-%d') for n in nights
+                       if site_data['availabilities'].get(night_key(n)) == 'Available']
+        if open_nights:
+            df.loc[campsite_id, 'Available'] = 'Available' if len(open_nights) == len(nights) else 'Partial'
+            df.loc[campsite_id, 'Nights'] = ','.join(open_nights)
     return df.reset_index()

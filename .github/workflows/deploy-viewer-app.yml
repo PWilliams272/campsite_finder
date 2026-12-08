@@ -10,8 +10,7 @@ name: Deploy Viewer App to EC2
 # same host pattern.
 #
 # Path-filtered so this and deploy-lambda.yml have independent deploy streams
-# — a Lambda-only change (campsite_finder/main.py, availability.py,
-# recreationgov.py, data_io.py) doesn't restart this service, and a web-only
+# — a Lambda-only change (campsite_finder/main.py) doesn't restart this service, and a web-only
 # change (routes.py, templates, static) doesn't redeploy the Lambda. Modules
 # shared by both (settings.py, config_utils.py, notify.py, __init__.py)
 # deliberately appear in both workflows' filters — notify.py in particular is
@@ -33,6 +32,9 @@ on:
       - 'campsite_finder/access_tokens.py'
       - 'campsite_finder/catalog.py'
       - 'campsite_finder/site_types.py'
+      - 'campsite_finder/availability.py'
+      - 'campsite_finder/calendar_view.py'
+      - 'campsite_finder/campground_info.py'
       - 'campsite_finder/__init__.py'
       - 'run_app.py'
       - 'setup.py'

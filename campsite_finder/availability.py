@@ -6,8 +6,25 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 PARTIAL_SUFFIX = '\x00partial'
-RESULT_COLUMNS = ['CampgroundName', 'CampsiteName', 'CampsiteID', 'Available', 'Category']
+RESULT_COLUMNS = ['CampgroundName', 'CampsiteName', 'CampsiteID', 'Available', 'Category', 'Loop', 'Nights']
 NEVER_ALERT = ('management', 'day_use')
+
+def filter_sites(df, params):
+    """
+    Keeps the sites an alert cares about, whatever their availability. Shared by
+    the checker and the calendar so both count the same sites.
+    """
+    df = df[df['CampsiteReservable'] == True]
+    df = df[~df['Category'].isin(NEVER_ALERT)]
+    if params.get('site_types'):
+        # Sites whose type isn't recorded are kept: an extra email costs less
+        # than a missed opening.
+        df = df[df['Category'].isin(list(params['site_types']) + ['other'])]
+    if params.get('vehicle_length'):
+        df = df[df['MaxVehicleLength'] >= params['vehicle_length']]
+    if params.get('tents_permitted', True):
+        df = df[df['TentsPermitted'] == True]
+    return df
 
 def check_available(params):
     """
@@ -42,23 +59,16 @@ def check_available(params):
             logger.exception("Failed to fetch availability for campground %s (%s)", campground_name, campground_id)
             failed.append(campground_name)
             continue
-        df = df[df['CampsiteReservable']]
-        df = df[~df['Category'].isin(NEVER_ALERT)]
-        if params.get('site_types'):
-            df = df[df['Category'].isin(params['site_types'])]
-        if params.get('vehicle_length'):
-            df = df[df['MaxVehicleLength'] >= params['vehicle_length']]
-        if params.get('tents_permitted', True):
-            df = df[df['TentsPermitted'] == True]
+        df = filter_sites(df, params)
         if params.get('partial'):
             df = df[df['Available'].isin(['Available', 'Partial'])]
         else:
             df = df[df['Available'] == 'Available']
 
         # Add functionality here to allow for additional requirements (e.g., has fire pit, capacity, etc.)
-        df['CampgroundName'] = campground_name
+        df = df.assign(CampgroundName=campground_name)
         df_list.append(df)
-    result = pd.concat(df_list)[RESULT_COLUMNS] if df_list else pd.DataFrame(columns=RESULT_COLUMNS)
+    result = pd.concat(df_list).reindex(columns=RESULT_COLUMNS) if df_list else pd.DataFrame(columns=RESULT_COLUMNS)
     result.attrs['failed_campgrounds'] = failed
     return result
 

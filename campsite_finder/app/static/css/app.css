@@ -474,25 +474,11 @@ main {
   font-size: var(--fs-sm);
   padding: 8px 10px;
   white-space: normal;
-  /* An explicit width, not just max-width: without it, the box shrink-wraps
-     to the amenities grid's min-content size (its 1fr columns have nothing
-     to fill), which is what kept this narrow regardless of max-width. */
-  width: 480px;
-  max-width: 480px;
+  width: 260px;
+  max-width: 260px;
 }
 
 .camp-tip b { font-size: var(--fs-base); }
-
-.camp-amenities {
-  list-style: none;
-  margin: 6px 0 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px 10px;
-  font-size: var(--fs-xs);
-  color: var(--lg-text-2);
-}
 
 /* ---------- Campground search ---------- */
 
@@ -542,7 +528,25 @@ main {
 }
 
 .search-results .result-row:hover { background: var(--lg-active); }
-.search-results .result-area { flex-direction: column; gap: 0; }
+.search-results .result-area { align-items: center; padding-block: 0; cursor: default; }
+.area-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 44px;
+  padding: 10px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.search-results .add-all { display: flex; align-items: center; gap: 10px; margin: 0; cursor: pointer; }
+.search-results > .add-all { padding: 10px 12px; border-top: 1px solid var(--lg-border); background: var(--lg-gold-soft); }
+.add-all input { width: 20px; height: 20px; margin: 0; flex: 0 0 auto; }
+.result-area .add-all { flex-direction: column; gap: 2px; min-width: 28px; }
+.result-area .add-all .result-name { font-size: var(--fs-2xs); color: var(--lg-text-3); }
 .result-row input { width: 20px; height: 20px; margin: 0; flex: 0 0 auto; }
 .result-body { display: flex; flex-direction: column; }
 .result-name { font-size: var(--fs-sm); font-weight: 600; }
@@ -586,3 +590,89 @@ main {
   .config-card-head { flex-wrap: wrap; }
   .config-meta { grid-template-columns: 1fr; }
 }
+
+/* ---------- Availability calendar ---------- */
+
+.calendar-button { align-self: flex-start; }
+.calendar-card { margin-top: var(--lg-gap); min-width: 0; }
+.calendar-card[hidden] { display: none; }
+.calendar-scroll { overflow-x: auto; margin-top: var(--lg-gap); }
+.calendar { border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
+.calendar th, .calendar td {
+  min-width: 36px;
+  height: 40px;
+  padding: 2px 4px;
+  text-align: center;
+  border-bottom: 1px solid var(--lg-border);
+}
+.calendar th span { display: block; line-height: 1.25; }
+.calendar-month { font-size: var(--fs-2xs); color: var(--lg-text-3); font-weight: 400; }
+.calendar .calendar-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 180px;
+  min-width: 140px;
+  max-width: 180px;
+  padding-right: 8px;
+  text-align: left;
+  background: var(--lg-card);
+  border-right: 1px solid var(--lg-border);
+}
+.calendar-sites { font-size: var(--fs-xs); color: var(--lg-text-3); font-weight: 400; }
+.calendar .in-stay { border-bottom: 2px solid var(--lg-gold); background: var(--lg-gold-soft); }
+.calendar .calendar-sites.calendar-whole { color: var(--lg-success); font-weight: 700; }
+.calendar td.is-open { background: rgba(46, 139, 87, 0.20); color: var(--lg-success); font-weight: 700; }
+.calendar td.is-full { color: var(--lg-text-3); }
+.calendar td.is-unreleased { color: var(--lg-warning); font-size: var(--fs-2xs); }
+.calendar td.is-closed { color: var(--lg-text-3); background: var(--lg-active); }
+.calendar-legend { margin-top: 10px; }
+
+@media (max-width: 640px) {
+  .calendar .calendar-name { width: 120px; min-width: 120px; max-width: 120px; }
+  .area-open { min-height: 48px; }
+  .add-all input { width: 24px; height: 24px; }
+}
+
+/* ---------- Campground details ---------- */
+
+.result-row .result-body { flex: 1; min-width: 0; }
+.details-link {
+  align-self: center;
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--lg-gold);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.calendar-name .details-link { display: block; min-height: 24px; padding: 0; }
+.calendar-warning { display: block; margin-top: 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--lg-warning); }
+.calendar .calendar-name { vertical-align: top; }
+
+#campground-dialog {
+  margin: auto;
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  padding: var(--lg-pad);
+  border: 1px solid var(--lg-border);
+  border-radius: var(--lg-radius-lg);
+  background: var(--lg-card);
+  color: var(--lg-text);
+  overflow: auto;
+}
+#campground-dialog::backdrop { background: rgba(15, 23, 32, 0.5); }
+.detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.detail-photo { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: var(--lg-radius-md); }
+.detail-quick { font-size: var(--fs-sm); font-weight: 600; }
+.detail-facts { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; font-size: var(--fs-sm); }
+.detail-facts dt { color: var(--lg-text-3); }
+.detail-facts dd { margin: 0; }
+.detail-section { margin-bottom: var(--lg-gap); font-size: var(--fs-sm); }
+.detail-section h3 { margin: 0 0 4px; font-size: var(--fs-sm); }
+.detail-section p { margin: 0 0 4px; }
+.detail-warning { padding: 10px 12px; border-radius: var(--lg-radius-md); background: rgba(169, 130, 27, 0.14); }

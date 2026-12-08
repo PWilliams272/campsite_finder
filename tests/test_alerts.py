@@ -13,7 +13,7 @@ os.environ['CAMPSITE_FINDER_SECRET_KEY'] = 'test-only'
 
 import pandas as pd
 
-from campsite_finder import availability, main, notify
+from campsite_finder import availability, campground_info, main, notify
 from campsite_finder.access_tokens import generate_access_token
 from campsite_finder.app import create_app
 
@@ -41,6 +41,10 @@ class TempData(unittest.TestCase):
         env = mock.patch.dict(os.environ, {'CAMPSITE_FINDER_LOCAL_DATA': self.dir})
         env.start()
         self.addCleanup(env.stop)
+        campground_info._cache.clear()
+        info = mock.patch.object(campground_info, 'fetch_info', return_value={})
+        self.fetch_info = info.start()
+        self.addCleanup(info.stop)
 
     def write(self, configs):
         with open(os.path.join(self.dir, 'config.json'), 'w') as f:

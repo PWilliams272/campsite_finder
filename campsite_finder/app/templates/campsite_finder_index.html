@@ -72,6 +72,14 @@
                 <button type="button" data-value="true" aria-pressed="{{ 'true' if edit_mode and config.partial else 'false' }}">Include partial</button>
             </div>
             <p class="section-note">Include sites available for only part of the requested date range.</p>
+            <label class="check-row"><input type="checkbox" id="release-reminder"
+                {% if not edit_mode or config.release_reminder is not defined or config.release_reminder %}checked{% endif %}>
+                Remind me the day before booking opens for these dates</label>
+        </div>
+
+        <div class="field">
+            <button type="button" class="btn calendar-button" id="show-calendar">Show availability calendar</button>
+            <p class="section-note">Open sites per night at your selected campgrounds, using the filters above.</p>
         </div>
 
         <div class="btn-row">
@@ -90,11 +98,22 @@
 </div>
 </div>
 
+<div class="card calendar-card" id="calendar-card" hidden>
+    <h2 class="card-title">Availability</h2>
+    <p class="section-note" id="calendar-note" aria-live="polite"></p>
+    <div class="calendar-scroll"><table class="calendar" id="calendar-table"></table></div>
+    <p class="section-note calendar-legend">Numbers are matching sites open that night. <b>0</b> booked ·
+        <b>NYR</b> not released for booking yet · <b>—</b> closed or not bookable online. Outlined columns are your dates.</p>
+</div>
+
+<dialog id="campground-dialog" aria-labelledby="dialog-title"></dialog>
+
 <script>
     const API_ENDPOINTS = {
         catalog: {% if edit_mode %}"{{ url_for('campsite_finder.edit_catalog', uuid=uuid) }}?token=" + encodeURIComponent({{ access_token|tojson }}){% else %}"{{ url_for('campsite_finder.api_catalog') }}"{% endif %},
+        availabilityTemplate: {% if edit_mode %}"{{ url_for('campsite_finder.edit_availability', uuid=uuid, campground_id='__ID__') }}?token=" + encodeURIComponent({{ access_token|tojson }}){% else %}"{{ url_for('campsite_finder.api_availability', campground_id='__ID__') }}"{% endif %},
         addConfig: "{{ url_for('campsite_finder.add_config_route') }}",
-        amenitiesTemplate: "{{ url_for('campsite_finder.api_campground_amenities', facility_id='__ID__') }}",
+        campgroundTemplate: {% if edit_mode %}"{{ url_for('campsite_finder.edit_campground', uuid=uuid, campground_id='__ID__') }}?token=" + encodeURIComponent({{ access_token|tojson }}){% else %}"{{ url_for('campsite_finder.api_campground', campground_id='__ID__') }}"{% endif %},
         parkBoundaries: "{{ url_for('campsite_finder.static', filename='data/nps_boundaries.geojson') }}"
     };
     const SITE_TYPE_LABELS = {{ site_type_labels|tojson }};
@@ -114,4 +133,6 @@
 <script src="{{ static_url('js/search.js') }}"></script>
 <script src="{{ static_url('js/map.js') }}"></script>
 <script src="{{ static_url('js/config_form.js') }}"></script>
+<script src="{{ static_url('js/details.js') }}"></script>
+<script src="{{ static_url('js/calendar.js') }}"></script>
 {% endblock %}

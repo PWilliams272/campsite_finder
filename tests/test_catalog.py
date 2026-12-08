@@ -107,7 +107,7 @@ class FilterTests(unittest.TestCase):
         self.assertEqual((conf['site_types'], conf['vehicle_length']), (['rv'], None))
 
     def test_email_shows_site_type(self):
-        body = notify.format_email({'A': ['7']}, {}, ALERT, {'A': {'7': '99'}}, {'A': {'7': 'Tent only'}})
+        body = notify.format_email({'A': ['7']}, {}, ALERT, {'A': {'7': '99'}}, {'A': {'7': {'type': 'Tent only'}}})
         self.assertIn('Tent only', body)
 
 

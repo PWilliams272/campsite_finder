@@ -29,7 +29,7 @@ var CatalogSearch = (function () {
     // A campground passes if any wanted type exists there. Unknown types pass.
     function hasType(campground, wanted) {
         if (!wanted.length || !campground.types) return true;
-        return wanted.some(t => campground.types[t] > 0);
+        return wanted.concat('other').some(t => campground.types[t] > 0);
     }
 
     function inScope(campground, options) {

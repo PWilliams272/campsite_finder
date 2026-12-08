@@ -5,7 +5,6 @@ var CampsiteMap = (function () {
     var parkLayer = null;
     var markers = {}; // facilityId -> L.CircleMarker
     var parkFeaturesPromise = null;
-    var amenitiesCache = {};
 
     function escapeHtml(s) {
         return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,29 +29,11 @@ var CampsiteMap = (function () {
         return { radius: 7, weight: 1.5, color: cssVar('--lg-gold'), fillColor: '#fff', fillOpacity: 1 };
     }
 
-    // Amenity flags are best-effort (keyword-matched from free text), and need
-    // a site login, so the tooltip simply omits them when unavailable.
-    function amenitiesFor(facilityId) {
-        if (!amenitiesCache[facilityId]) {
-            amenitiesCache[facilityId] = fetch(API_ENDPOINTS.amenitiesTemplate.replace('__ID__', facilityId))
-                .then(r => r.ok ? r.json() : null)
-                .catch(() => null);
-        }
-        return amenitiesCache[facilityId];
-    }
-
-    function amenitiesHtml(flags) {
-        if (!flags || !flags.description_source) return '';
-        var labels = { toilets: 'Toilets', potable_water: 'Potable water', showers: 'Showers', dump_station: 'Dump station', hookups: 'Hookups' };
-        return '<ul class="camp-amenities">' + Object.keys(labels).map(key =>
-            '<li>' + (flags[key] ? '✓' : '✕') + ' ' + labels[key] + '</li>').join('') + '</ul>';
-    }
-
     function tooltipHtml(cg, summary) {
         return '<div class="camp-tip"><b>' + escapeHtml(cg.name) + '</b>' +
             '<div class="section-note">' + escapeHtml([cg.area, cg.state].filter(Boolean).join(' · ')) + '</div>' +
             (summary ? '<div class="section-note">' + escapeHtml(summary) + '</div>' : '') +
-            '<div class="camp-amenities-slot" data-facility="' + escapeHtml(cg.id) + '"></div></div>';
+            (quickFacts(cg) ? '<div class="section-note">' + escapeHtml(quickFacts(cg)) + '</div>' : '') + '</div>';
     }
 
     function init(elementId) {
@@ -91,12 +72,6 @@ var CampsiteMap = (function () {
             if (!cg.lat || !cg.lon) return;
             var marker = L.circleMarker([cg.lat, cg.lon], markerStyle(selectedIds.has(cg.id) ? 'selected' : 'default')).addTo(map);
             marker.bindTooltip(tooltipHtml(cg, summarize(cg)), { direction: 'top', opacity: 0.97, className: 'camptip' });
-            marker.on('tooltipopen', function () {
-                amenitiesFor(cg.id).then(function (flags) {
-                    var slot = document.querySelector('.camp-amenities-slot[data-facility="' + cg.id + '"]');
-                    if (slot) slot.innerHTML = amenitiesHtml(flags);
-                });
-            });
             marker.on('click', function () { onToggle(cg); });
             markers[cg.id] = marker;
             latlngs.push([cg.lat, cg.lon]);

@@ -21,7 +21,7 @@ from datetime import date, timedelta
 import requests
 
 from .data_io import load_json, save_json
-from .site_types import categorize
+from .site_types import categorize_site
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,23 @@ def clean_name(name):
     return name
 
 
+def extras_from_search(result):
+    """Price, ratings and one photo link, omitted when recreation.gov has none."""
+    extras = {}
+    price = result.get('price_range') or {}
+    if price.get('amount_max'):
+        extras['price'] = [price.get('amount_min') or price['amount_max'], price['amount_max']]
+    if result.get('number_of_ratings') and result.get('average_rating'):
+        extras['rating'] = round(float(result['average_rating']), 1)
+        extras['ratings'] = int(result['number_of_ratings'])
+    if result.get('aggregate_cell_coverage'):
+        extras['cell'] = round(float(result['aggregate_cell_coverage']), 1)
+    photo = result.get('preview_image_url') or ''
+    if photo.startswith('https://'):
+        extras['photo'] = photo
+    return extras
+
+
 def entry_from_search(result):
     """Converts one search result into a catalog entry, or None if unusable."""
     try:
@@ -60,6 +77,7 @@ def entry_from_search(result):
         'lon': round(lon, 5) or None,
         'reservable': bool(result.get('reservable')),
         'sites': int(result.get('campsites_count') or 0),
+        **extras_from_search(result),
     }
 
 
@@ -86,7 +104,7 @@ def summarize_sites(sites):
     """Counts RIDB campsite records by category and finds the longest vehicle allowed."""
     types, longest = Counter(), 0
     for site in sites:
-        category = categorize(site.get('CampsiteType'), site.get('TypeOfUse'))
+        category = categorize_site(site)
         if category in ('management', 'day_use') or not site.get('CampsiteReservable'):
             continue
         types[category] += 1

@@ -61,6 +61,7 @@ def normalize_config_value(value, existing=None):
         'campgrounds': {k: str(v) for k, v in campgrounds.items()},
         'email_to': value.get('email_to', existing.get('email_to', [])),
         'partial': value.get('partial', existing.get('partial', False)),
+        'release_reminder': bool(value.get('release_reminder', existing.get('release_reminder', True))),
         'tents_permitted': value.get('tents_permitted', existing.get('tents_permitted', False)),
         'active': value.get('active', existing.get('active', True)),
         'site_types': [t for t in (value.get('site_types', existing.get('site_types')) or []) if t in LABELS],

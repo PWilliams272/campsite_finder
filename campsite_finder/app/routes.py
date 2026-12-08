@@ -4,9 +4,12 @@ import json
 import logging
 import time
 import uuid as uuid_lib
+from datetime import date, datetime, timezone
+import requests
 from flask import render_template, request, jsonify, abort, Response
+from campsite_finder.calendar_view import MAX_NIGHTS, nightly_counts
 from campsite_finder.catalog import load_catalog
-from campsite_finder.recreationgov import get_facility_amenities
+from campsite_finder.campground_info import closures_between, get_info, release_for
 from campsite_finder.site_types import LABELS
 from campsite_finder.config_utils import add_config, normalize_config_value, group_campgrounds_by_area, validate_config_value, load_config
 from campsite_finder.access_tokens import generate_access_token, verify_access_token, build_edit_url, build_quick_disable_url
@@ -73,12 +76,89 @@ def edit_catalog(uuid):
     require_access_token(uuid)
     return catalog_response()
 
-@campsite_bp.route('/api/campground_amenities/<facility_id>')
-def api_campground_amenities(facility_id):
+def availability_response(campground_id):
+    """Night-by-night open-site counts for the calendar."""
+    args = request.args
     try:
-        return jsonify(get_facility_amenities(facility_id))
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        start, end = date.fromisoformat(args['start']), date.fromisoformat(args['end'])
+        stay = (date.fromisoformat(args['from']), date.fromisoformat(args['to'])) if args.get('from') else None
+    except (KeyError, ValueError):
+        return jsonify({'error': 'Choose valid dates.'}), 400
+    if not campground_id.isdigit() or not 0 < (end - start).days <= MAX_NIGHTS:
+        return jsonify({'error': 'That request is not valid.'}), 400
+    vehicle = args.get('vehicle', '')
+    params = {
+        'site_types': [t for t in args.get('types', '').split(',') if t in LABELS],
+        'tents_permitted': args.get('tents') == '1',
+        'vehicle_length': int(vehicle) if vehicle.isdigit() else None,
+    }
+    try:
+        return jsonify(nightly_counts(campground_id, start, end, params, stay))
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 429:
+            return jsonify({'error': 'recreation.gov is limiting requests. Try again in a minute.'}), 503
+        logger.exception('Availability failed for %s', campground_id)
+    except Exception:
+        logger.exception('Availability failed for %s', campground_id)
+    return jsonify({'error': 'Could not load availability.'}), 502
+
+@campsite_bp.route('/api/availability/<campground_id>')
+def api_availability(campground_id):
+    return availability_response(campground_id)
+
+@campsite_bp.route('/edit_config/<uuid>/availability/<campground_id>')
+def edit_availability(uuid, campground_id):
+    require_access_token(uuid)
+    return availability_response(campground_id)
+
+def trip_note(info, start, end):
+    """Listed closures during the stay, and when booking opens if it hasn't."""
+    release = release_for(start, info)
+    return {'closures': closures_between(info, start, end),
+            'release': release if release['opens'] > datetime.now(timezone.utc) else None}
+
+def campground_response(campground_id):
+    """Details for one campground, with notes about the trip dates if given."""
+    if not campground_id.isdigit():
+        return jsonify({'error': 'That request is not valid.'}), 400
+    try:
+        info = dict(get_info(campground_id))
+    except Exception:
+        logger.exception('Details failed for %s', campground_id)
+        return jsonify({'error': 'Could not load details.'}), 502
+    try:
+        start, end = date.fromisoformat(request.args['from']), date.fromisoformat(request.args['to'])
+        note = trip_note(info, start, end)
+        release = note['release']
+        info['trip'] = {'closures': note['closures'], 'release': release and {
+            'opens': release['opens'].isoformat(), 'estimated': release['estimated']}}
+    except (KeyError, ValueError):
+        pass
+    return jsonify(info)
+
+@campsite_bp.route('/api/campground/<campground_id>')
+def api_campground(campground_id):
+    return campground_response(campground_id)
+
+@campsite_bp.route('/edit_config/<uuid>/campground/<campground_id>')
+def edit_campground(uuid, campground_id):
+    require_access_token(uuid)
+    return campground_response(campground_id)
+
+WELCOME_NOTES_SECONDS = 8
+
+def welcome_notes(params):
+    """Trip notes for the setup email, within a time budget so saving stays quick."""
+    notes, deadline = {}, time.monotonic() + WELCOME_NOTES_SECONDS
+    for name, campground_id in params['campgrounds'].items():
+        if time.monotonic() > deadline:
+            break
+        try:
+            notes[name] = trip_note(get_info(campground_id), date.fromisoformat(params['start_date']),
+                                    date.fromisoformat(params['end_date']))
+        except Exception:
+            logger.warning('No trip notes for %s', name, exc_info=True)
+    return notes
 
 @campsite_bp.route('/add_config', methods=['POST'])
 def add_config_route():
@@ -108,7 +188,7 @@ def add_config_route():
     params['edit_url'] = build_edit_url(key)
     params['quick_disable_url'] = build_quick_disable_url(key)
     try:
-        send_email("Your Campsite Alert is Set Up!", format_welcome_email(params), email_to)
+        send_email("Your Campsite Alert is Set Up!", format_welcome_email(params, welcome_notes(params)), email_to)
     except Exception:
         # The alert is saved and will be checked; only the confirmation failed.
         logger.exception("Welcome email failed for config %s", key)
