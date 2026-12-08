@@ -320,13 +320,6 @@ dateRangeInput.addEventListener('input', () => {
     if (!dateRangeInput.value) { startDate = ''; endDate = ''; }
 });
 
-function uuidv4() {
-    return 'xxxxxxxx_xxxx_4xxx_yxxx_xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-        const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
-        return v.toString(16);
-    });
-}
-
 function showStatus(message, kind) {
     document.getElementById('submit-status').innerHTML = `<div class="alert alert-${kind}">${message}</div>`;
 }
@@ -353,14 +346,7 @@ document.getElementById('campsite-form').addEventListener('submit', function (e)
     }
 
     const userName = document.getElementById('user-name').value.trim();
-    let key, endpoint;
-    if (EDIT_MODE && typeof PREPOP_CONFIG !== 'undefined') {
-        key = PREPOP_CONFIG.key || PREPOP_CONFIG.uuid || PREPOP_CONFIG.id;
-        endpoint = UPDATE_ENDPOINT;
-    } else {
-        key = uuidv4();
-        endpoint = API_ENDPOINTS.addConfig;
-    }
+    const endpoint = (EDIT_MODE && typeof PREPOP_CONFIG !== 'undefined') ? UPDATE_ENDPOINT : API_ENDPOINTS.addConfig;
 
     const nationalParksDict = {};
     Object.entries(selectedParks).forEach(([parkId, parkName]) => { nationalParksDict[parkName] = String(parkId); });
@@ -383,11 +369,14 @@ document.getElementById('campsite-form').addEventListener('submit', function (e)
     fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key, value: configValue, national_parks: nationalParksDict })
+        body: JSON.stringify({ value: configValue })
     })
-        .then(response => { if (!response.ok) throw new Error('save failed'); return response.json(); })
-        .then(() => showStatus('Submitted!', 'success'))
-        .catch(() => showStatus('Error saving config.', 'danger'));
+        .then(response => response.json().then(body => {
+            if (!response.ok) throw new Error(body.error || 'Error saving config.');
+            return body;
+        }))
+        .then(body => showStatus(body.warning || 'Submitted!', body.warning ? 'danger' : 'success'))
+        .catch(err => showStatus(err instanceof SyntaxError ? 'Error saving config.' : err.message, 'danger'));
 });
 
 // --- Prepopulation (edit mode) ---

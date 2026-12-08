@@ -1,10 +1,11 @@
+import json
 import logging
 from datetime import date
 import pandas as pd
 from .data_io import load_config, save_config, load_pickle, save_pickle
-from .availability import check_available, check_for_changes, prune_expired_notifications, apply_cooldown, record_notifications
+from .availability import check_available, check_for_changes, carry_over_failed, prune_expired_notifications, apply_cooldown, record_notifications
 from .notify import format_email, send_email
-from .settings import get_notification_cooldown_hours
+from .settings import get_notification_cooldown_minutes
 from .access_tokens import build_edit_url, build_quick_disable_url
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,18 @@ def disable_expired_configs(config):
             changed = True
     return changed
 
+def search_fingerprint(params):
+    """Identifies what an alert is searching for, so saved state from an
+    earlier version of the same alert can be recognised and discarded."""
+    fields = ('start_date', 'end_date', 'campgrounds', 'partial', 'tents_permitted')
+    return json.dumps({f: params.get(f) for f in fields}, sort_keys=True)
+
+def load_state(key, default):
+    try:
+        return load_pickle(key)
+    except FileNotFoundError:
+        return default
+
 def process_config_key(key, params):
     """
     Runs the end-to-end check and notification workflow for a single configuration key.
@@ -38,23 +51,27 @@ def process_config_key(key, params):
         return  # Skip processing if this config is not active
     email_to = params.get('email_to')
     current_availability = check_available(params)
-    try:
-        previous_availability = load_pickle(f"{key}.pkl")
-    except FileNotFoundError:
-        previous_availability = pd.DataFrame(columns=current_availability.columns)
-    new_full_avail, new_partial_avail, site_ids = check_for_changes(current_availability, previous_availability)
-    save_pickle(current_availability, f"{key}.pkl")
+    failed = current_availability.attrs.get('failed_campgrounds', [])
+    empty = pd.DataFrame(columns=current_availability.columns)
+    previous_availability = load_state(f"{key}.pkl", empty)
+    notified_state = load_state(f"{key}_notified.pkl", {})
 
-    cooldown_hours = get_notification_cooldown_hours()
-    try:
-        notified_state = load_pickle(f"{key}_notified.pkl")
-    except FileNotFoundError:
-        notified_state = {}
-    notified_state = prune_expired_notifications(notified_state, cooldown_hours)
-    # Suppress sites already notified within the cooldown window — otherwise
-    # a site flickering available/unavailable across consecutive checks
-    # would re-trigger an email every cycle.
-    new_full_avail, new_partial_avail = apply_cooldown(new_full_avail, new_partial_avail, notified_state, cooldown_hours)
+    # An edited alert is a new search: what was open for the old dates or
+    # filters says nothing about what is newly open for these.
+    fingerprint = search_fingerprint(params)
+    saved_fingerprint = previous_availability.attrs.get('fingerprint')
+    if saved_fingerprint and saved_fingerprint != fingerprint:
+        previous_availability, notified_state = empty, {}
+
+    current_availability = carry_over_failed(current_availability, previous_availability, failed)
+    current_availability.attrs = {'fingerprint': fingerprint}
+    new_full_avail, new_partial_avail, site_ids = check_for_changes(current_availability, previous_availability)
+
+    cooldown_minutes = get_notification_cooldown_minutes()
+    notified_state = prune_expired_notifications(notified_state, cooldown_minutes)
+    new_full_avail, new_partial_avail = apply_cooldown(new_full_avail, new_partial_avail, notified_state, cooldown_minutes)
+    if not params.get('partial'):
+        new_partial_avail = {}
 
     # Add edit_url to params for email if not present — a token-gated link
     # that lets the recipient manage this alert with no login (see
@@ -67,6 +84,9 @@ def process_config_key(key, params):
     if body:
         send_email("New Campsites Available!", body, email_to)
         notified_state = record_notifications(notified_state, new_full_avail, new_partial_avail)
+    # Saved only after a successful send: if sending raises, the next run
+    # still sees these sites as new and tries again.
+    save_pickle(current_availability, f"{key}.pkl")
     save_pickle(notified_state, f"{key}_notified.pkl")
 
 def lambda_handler(event, context):

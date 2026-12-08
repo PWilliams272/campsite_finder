@@ -1,4 +1,40 @@
+import re
+from datetime import date
 from .data_io import load_config, save_config
+
+MAX_RECIPIENTS = 5
+MAX_CAMPGROUNDS = 20
+_EMAIL_RE = re.compile(r'^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$')
+
+def validate_config_value(conf):
+    """
+    Checks a normalized config before it is saved.
+
+    Returns:
+        str or None: A message for the user, or None if the config is valid.
+    """
+    campgrounds = conf.get('campgrounds') or {}
+    if not campgrounds:
+        return 'Select at least one campground.'
+    if len(campgrounds) > MAX_CAMPGROUNDS:
+        return f'Select no more than {MAX_CAMPGROUNDS} campgrounds.'
+    if not all(str(i).isdigit() for i in campgrounds.values()):
+        return 'A selected campground is not valid. Remove it and add it again.'
+    emails = conf.get('email_to')
+    if not isinstance(emails, list) or not emails:
+        return 'Enter at least one email address.'
+    if len(emails) > MAX_RECIPIENTS:
+        return f'Use no more than {MAX_RECIPIENTS} email addresses.'
+    if not all(isinstance(e, str) and _EMAIL_RE.match(e) for e in emails):
+        return 'One of the email addresses is not valid.'
+    try:
+        start = date.fromisoformat(conf.get('start_date') or '')
+        end = date.fromisoformat(conf.get('end_date') or '')
+    except (TypeError, ValueError):
+        return 'Choose a date range.'
+    if end <= start:
+        return 'The end date must be after the start date.'
+    return None
 
 def normalize_config_value(value, existing=None):
     """

@@ -1,4 +1,5 @@
 import os
+from html import escape
 from .settings import *
 
 # Inline-CSS palette mirrored from app/static/css/tokens.css's light-mode
@@ -58,9 +59,9 @@ def _site_links(sites, campground_name, site_ids, date_range_str):
         site_id = ids.get(site)
         if site_id:
             url = _RESERVATION_URL.format(site_id)
-            label = f'<a href="{url}" style="color:{_PRIMARY};">{site}</a>'
+            label = f'<a href="{url}" style="color:{_PRIMARY};">{escape(str(site))}</a>'
         else:
-            label = site
+            label = escape(str(site))
         out.append(f'{label} <span style="color:{_TEXT_2};font-size:12px;">({date_range_str})</span>')
     return out
 
@@ -107,7 +108,7 @@ def format_email(new_full_avail, new_partial_avail, params, site_ids=None):
         return None
 
     all_campground_names = set(campgrounds_full) | set(campgrounds_partial)
-    campground_str = format_campground_list(sorted(all_campground_names))
+    campground_str = escape(format_campground_list(sorted(all_campground_names)))
 
     start_date = datetime.strptime(params["start_date"], "%Y-%m-%d")
     end_date = start_date + timedelta(days=1) if params.get("end_date") is None else datetime.strptime(params["end_date"], "%Y-%m-%d")
@@ -127,7 +128,7 @@ def format_email(new_full_avail, new_partial_avail, params, site_ids=None):
         for campground_name, sites in new_full_avail.items():
             if sites:
                 site_str = ', '.join(_site_links(sites, campground_name, site_ids, date_range_str))
-                body += f'<p style="margin:0 0 4px 0;color:{_TEXT_2};"><strong style="color:{_TEXT};">{campground_name}:</strong> {site_str}</p>'
+                body += f'<p style="margin:0 0 4px 0;color:{_TEXT_2};"><strong style="color:{_TEXT};">{escape(campground_name)}:</strong> {site_str}</p>'
         body += '<div style="height:12px;"></div>'
 
     if include_partial and n_partial_sites:
@@ -135,7 +136,7 @@ def format_email(new_full_avail, new_partial_avail, params, site_ids=None):
         for campground_name, sites in new_partial_avail.items():
             if sites:
                 site_str = ', '.join(_site_links(sites, campground_name, site_ids, date_range_str))
-                body += f'<p style="margin:0 0 4px 0;color:{_TEXT_2};"><strong style="color:{_TEXT};">{campground_name}:</strong> {site_str}</p>'
+                body += f'<p style="margin:0 0 4px 0;color:{_TEXT_2};"><strong style="color:{_TEXT};">{escape(campground_name)}:</strong> {site_str}</p>'
         body += '<div style="height:12px;"></div>'
 
     buttons = ""
@@ -195,7 +196,7 @@ def format_welcome_email(params):
     Returns:
         str: HTML-formatted welcome email body.
     """
-    name = params.get('name', 'Campsite Finder User')
+    name = escape(params.get('name') or 'Campsite Finder User')
     edit_url = params.get('edit_url')
     quick_disable_url = params.get('quick_disable_url')
 

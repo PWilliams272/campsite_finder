@@ -5,6 +5,7 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
+PARTIAL_SUFFIX = '\x00partial'
 RESULT_COLUMNS = ['CampgroundName', 'CampsiteName', 'CampsiteID', 'Available']
 
 def check_available(params):
@@ -16,6 +17,8 @@ def check_available(params):
 
     Returns:
         pd.DataFrame: DataFrame listing available campsites with relevant columns.
+        Names of campgrounds that could not be fetched are in
+        ``.attrs['failed_campgrounds']``.
     """
     campgrounds = params.get('campgrounds') or {}
     start_date = params.get('start_date')
@@ -25,6 +28,7 @@ def check_available(params):
         return pd.DataFrame(columns=RESULT_COLUMNS)
 
     df_list = []
+    failed = []
     for campground_name, campground_id in campgrounds.items():
         # One campground's request failing (network hiccup, transient API
         # error) must not abort every other campground in this config — the
@@ -33,6 +37,7 @@ def check_available(params):
             df = get_campground_availability(campground_id, start_date, end_date)
         except Exception:
             logger.exception("Failed to fetch availability for campground %s (%s)", campground_name, campground_id)
+            failed.append(campground_name)
             continue
         df = df[df['CampsiteReservable']]
         if params.get('tents_permitted', True):
@@ -45,9 +50,24 @@ def check_available(params):
         # Add functionality here to allow for additional requirements (e.g., has fire pit, capacity, etc.)
         df['CampgroundName'] = campground_name
         df_list.append(df)
-    if not df_list:
-        return pd.DataFrame(columns=RESULT_COLUMNS)
-    return pd.concat(df_list)[RESULT_COLUMNS]
+    result = pd.concat(df_list)[RESULT_COLUMNS] if df_list else pd.DataFrame(columns=RESULT_COLUMNS)
+    result.attrs['failed_campgrounds'] = failed
+    return result
+
+def carry_over_failed(current, previous, failed_campgrounds):
+    """
+    Keeps the last known rows for campgrounds that could not be fetched, so a
+    transient failure isn't recorded as "everything got booked" (which would
+    re-announce every open site on the next successful check).
+    """
+    if not failed_campgrounds:
+        return current
+    kept = previous[previous['CampgroundName'].isin(failed_campgrounds)]
+    if kept.empty:
+        return current
+    if current.empty:
+        return kept[RESULT_COLUMNS].copy()
+    return pd.concat([current, kept[RESULT_COLUMNS]])
 
 def check_for_changes(data, old_data):
     """
@@ -74,19 +94,19 @@ def check_for_changes(data, old_data):
         site_ids[campground_name] = dict(zip(new['CampsiteName'], new['CampsiteID']))
     return newly_available, newly_partial, site_ids
 
-def prune_expired_notifications(notified_state, cooldown_hours):
+def prune_expired_notifications(notified_state, cooldown_minutes):
     """
     Drops notified-site entries older than the cooldown window, so the
     stored state doesn't grow without bound.
 
     Args:
         notified_state (dict): {campground_name: {CampsiteName: iso_timestamp}}
-        cooldown_hours (float): Notification cooldown window, in hours.
+        cooldown_minutes (float): Notification cooldown window, in minutes.
 
     Returns:
         dict: Same shape, with expired entries removed.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=cooldown_hours)
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=cooldown_minutes)
     pruned = {}
     for campground, sites in notified_state.items():
         kept = {}
@@ -101,7 +121,7 @@ def prune_expired_notifications(notified_state, cooldown_hours):
             pruned[campground] = kept
     return pruned
 
-def apply_cooldown(new_full_avail, new_partial_avail, notified_state, cooldown_hours):
+def apply_cooldown(new_full_avail, new_partial_avail, notified_state, cooldown_minutes):
     """
     Filters out sites already notified within the cooldown window, so a site
     flickering available/unavailable across consecutive checks doesn't
@@ -112,20 +132,20 @@ def apply_cooldown(new_full_avail, new_partial_avail, notified_state, cooldown_h
         new_partial_avail (dict): {campground_name: [CampsiteName, ...]}
         notified_state (dict): {campground_name: {CampsiteName: iso_timestamp}},
             already pruned via prune_expired_notifications.
-        cooldown_hours (float): Notification cooldown window, in hours.
+        cooldown_minutes (float): Notification cooldown window, in minutes.
 
     Returns:
         tuple: (filtered_full, filtered_partial), same shape as the inputs.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=cooldown_hours)
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=cooldown_minutes)
 
-    def _filter(avail):
+    def _filter(avail, suffix):
         filtered = {}
         for campground, sites in avail.items():
             already_notified = notified_state.get(campground, {})
             kept = []
             for site in sites:
-                ts_str = already_notified.get(site)
+                ts_str = already_notified.get(site + suffix)
                 if ts_str:
                     try:
                         if datetime.fromisoformat(ts_str) > cutoff:
@@ -136,7 +156,7 @@ def apply_cooldown(new_full_avail, new_partial_avail, notified_state, cooldown_h
             filtered[campground] = kept
         return filtered
 
-    return _filter(new_full_avail), _filter(new_partial_avail)
+    return _filter(new_full_avail, ''), _filter(new_partial_avail, PARTIAL_SUFFIX)
 
 def record_notifications(notified_state, full_avail, partial_avail):
     """
@@ -153,8 +173,8 @@ def record_notifications(notified_state, full_avail, partial_avail):
     """
     now = datetime.now(timezone.utc).isoformat()
     updated = {campground: dict(sites) for campground, sites in notified_state.items()}
-    for avail in (full_avail, partial_avail):
+    for avail, suffix in ((full_avail, ''), (partial_avail, PARTIAL_SUFFIX)):
         for campground, sites in avail.items():
             for site in sites:
-                updated.setdefault(campground, {})[site] = now
+                updated.setdefault(campground, {})[site + suffix] = now
     return updated

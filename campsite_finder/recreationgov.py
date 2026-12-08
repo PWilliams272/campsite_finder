@@ -7,6 +7,7 @@ API_KEY = os.environ.get("RECREATION_GOV_API_KEY")
 if not API_KEY:
     raise ValueError("RECREATION_GOV_API_KEY environment variable must be set")
 
+REQUEST_TIMEOUT = 15
 BASE_URL = "https://ridb.recreation.gov/api/v1/"
 BASE_AVAIL_URL = 'https://www.recreation.gov/api/camps/availability/campground/'
 
@@ -110,7 +111,8 @@ def get_campground_data(campground_id):
         pd.DataFrame: DataFrame of campsite details.
     """
     headers = {'apikey': API_KEY}
-    response = requests.get(BASE_URL + f'facilities/{campground_id}/campsites', headers=headers)
+    response = requests.get(BASE_URL + f'facilities/{campground_id}/campsites', headers=headers, timeout=REQUEST_TIMEOUT)
+    response.raise_for_status()
     rows = []
     for site in response.json()['RECDATA']:
         attribut_keys = [
@@ -175,7 +177,8 @@ def get_campground_availability(campground_id, start_date, end_date=None):
     for month_start in month_starts:
         date_str = f"{month_start.year}-{month_start.month:02d}-01T00%3A00%3A00.000Z"
         full_url = f"{BASE_AVAIL_URL}{campground_id}/month?start_date={date_str}"
-        response = requests.get(full_url, headers=headers)
+        response = requests.get(full_url, headers=headers, timeout=REQUEST_TIMEOUT)
+        response.raise_for_status()
         month_data = response.json()
         for campsite_id, site_data in month_data['campsites'].items():
             if campsite_id not in availability_data:

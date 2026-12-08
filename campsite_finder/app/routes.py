@@ -1,8 +1,14 @@
+import logging
+import uuid as uuid_lib
 from flask import render_template, request, jsonify, abort
 from campsite_finder.recreationgov import national_park_search, get_park_campgrounds_from_id, get_facility_amenities
-from campsite_finder.config_utils import add_config, normalize_config_value, group_campgrounds_by_park
+from campsite_finder.config_utils import add_config, normalize_config_value, group_campgrounds_by_park, validate_config_value, load_config
 from campsite_finder.access_tokens import generate_access_token, verify_access_token, build_edit_url, build_quick_disable_url
 from . import campsite_bp
+
+logger = logging.getLogger(__name__)
+
+MAX_ACTIVE_ALERTS_PER_USER = 10
 
 def require_access_token(uuid):
     token = request.args.get('token')
@@ -78,28 +84,43 @@ def api_campground_amenities(facility_id):
 @campsite_bp.route('/add_config', methods=['POST'])
 def add_config_route():
     from campsite_finder.notify import format_welcome_email, send_email
-    data = request.json
-    key = data.get('key')
+    data = request.get_json(silent=True) or {}
     value = data.get('value')
-    if not key or not value:
-        return jsonify({"error": "Missing key or value"}), 400
+    if not isinstance(value, dict) or not value:
+        return jsonify({"error": "Missing alert details"}), 400
     # Set by nginx from the site's verified login (auth_request_set /
     # X-Auth-User-Id) — this route is only reachable while logged in, so this
     # is always present in production; None locally/without nginx in front.
     value = dict(value)
-    value['owner_id'] = request.headers.get('X-Auth-User-Id')
+    value['owner_id'] = current_user_id()
     value['owner_username'] = request.headers.get('X-Auth-Username')
     config_value = normalize_config_value(value)
+    error = validate_config_value(config_value)
+    if not error and not is_admin():
+        error = check_active_limit(load_config(), current_user_id())
+    if error:
+        return jsonify({"error": error}), 400
+    # The key is generated here, never taken from the client: a client-chosen
+    # key could overwrite someone else's alert.
+    key = uuid_lib.uuid4().hex
     add_config(key, config_value)
     email_to = config_value.get('email_to')
-    if email_to:
-        params = dict(config_value)
-        params['edit_url'] = build_edit_url(key)
-        params['quick_disable_url'] = build_quick_disable_url(key)
-        subject = "Your Campsite Alert is Set Up!"
-        html_body = format_welcome_email(params)
-        send_email(subject, html_body, email_to)
+    params = dict(config_value)
+    params['edit_url'] = build_edit_url(key)
+    params['quick_disable_url'] = build_quick_disable_url(key)
+    try:
+        send_email("Your Campsite Alert is Set Up!", format_welcome_email(params), email_to)
+    except Exception:
+        # The alert is saved and will be checked; only the confirmation failed.
+        logger.exception("Welcome email failed for config %s", key)
+        return jsonify({"success": True, "warning": "Alert saved, but the confirmation email could not be sent."})
     return jsonify({"success": True})
+
+def check_active_limit(configs, owner_id):
+    active = sum(1 for c in configs.values() if c.get('owner_id') == owner_id and c.get('active'))
+    if active >= MAX_ACTIVE_ALERTS_PER_USER:
+        return f"You already have {active} active alerts. Pause or delete one first."
+    return None
 
 @campsite_bp.route("/admin")
 def admin():
@@ -182,37 +203,40 @@ def edit_config(uuid):
     if uuid not in configs:
         return "Config not found", 404
     if request.method == 'POST':
-        data = request.json
-        value = data.get('value', {})
-        configs[uuid] = normalize_config_value(value, existing=configs[uuid])
+        data = request.get_json(silent=True) or {}
+        value = data.get('value') or {}
+        updated = normalize_config_value(value, existing=configs[uuid])
+        error = validate_config_value(updated)
+        if error:
+            return jsonify({'error': error}), 400
+        configs[uuid] = updated
         save_config(configs)
         return jsonify({'status': 'success'}), 200
     # GET: render form
-    config = configs[uuid]
-    config_for_form = dict(config)
-    config_for_form['campgrounds'] = list(config.get('campgrounds', {}).keys())
     return render_template(
         'campsite_finder_index.html',
         edit_mode=True,
-        config=config_for_form,
+        config=configs[uuid],
         uuid=uuid,
         access_token=request.args.get('token'),
         admin_page=False,
     )
 
-@campsite_bp.route('/quick_disable/<uuid>')
+@campsite_bp.route('/quick_disable/<uuid>', methods=['GET', 'POST'])
 def quick_disable(uuid):
-    """One-click unsubscribe from the email footer — a plain GET link, since
-    email clients can't fire a POST. Token-gated the same as the other
-    per-config actions; idempotent, so a link opened twice is harmless."""
-    from campsite_finder.config_utils import load_config, save_config
+    """Unsubscribe link from alert emails. Opening it only asks for
+    confirmation, because mail scanners follow links; the button's POST is
+    what pauses the alert. Token-gated and idempotent."""
+    from campsite_finder.config_utils import save_config
     require_access_token(uuid)
     configs = load_config()
     if uuid not in configs:
         return "Config not found", 404
-    configs[uuid]['active'] = False
-    save_config(configs)
-    return render_template('quick_disable.html', config=configs[uuid])
+    done = request.method == 'POST'
+    if done:
+        configs[uuid]['active'] = False
+        save_config(configs)
+    return render_template('quick_disable.html', config=configs[uuid], done=done)
 
 @campsite_bp.route('/delete_config/<uuid>', methods=['POST'])
 def delete_config(uuid):

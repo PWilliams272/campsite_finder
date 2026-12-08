@@ -21,14 +21,14 @@ def get_secret_key():
         raise ValueError("CAMPSITE_FINDER_SECRET_KEY environment variable must be set")
     return key
 
-def get_notification_cooldown_hours():
+def get_notification_cooldown_minutes():
     """
-    Minimum hours before the same site can trigger a repeat "newly available"
-    email. Without this, a site flickering available/unavailable across
-    consecutive checks (e.g. an abandoned booking hold) would re-notify every
-    cycle.
+    Minimum minutes before the same site can trigger a repeat "newly
+    available" email. Kept below recreation.gov's 15-minute cart hold, so a
+    site that someone carts and then abandons is announced again, while a
+    site flickering between consecutive checks is not.
     """
-    return float(os.environ.get('CAMPSITE_FINDER_NOTIFICATION_COOLDOWN_HOURS', 6))
+    return float(os.environ.get('CAMPSITE_FINDER_NOTIFICATION_COOLDOWN_MINUTES', 10))
 
 def get_notification_bcc():
     """
