@@ -1,3 +1,4 @@
+import os
 import gzip
 import hashlib
 import json
@@ -42,6 +43,10 @@ def catalog_response():
     response.set_etag(cache['etag'])
     return response.make_conditional(request)
 
+# Where signed-in people manage alerts (the embedded page on the main site). Token-only
+# pages, such as the emailed edit link, can't tell who is viewing and link here instead.
+MAIN_SITE_URL = os.environ.get('CAMPSITE_FINDER_MAIN_SITE_URL', 'https://peterwilliams.dev/campsites')
+
 def require_access_token(uuid):
     token = request.args.get('token')
     if not verify_access_token(token, uuid):
@@ -59,7 +64,8 @@ def is_admin():
 @campsite_bp.context_processor
 def inject_auth_state():
     # Used by base.html to decide which nav links to show.
-    return {'current_user_id': current_user_id(), 'viewer_is_admin': is_admin(), 'site_type_labels': LABELS}
+    return {'current_user_id': current_user_id(), 'viewer_is_admin': is_admin(), 'site_type_labels': LABELS,
+            'main_site_url': MAIN_SITE_URL}
 
 @campsite_bp.route('/')
 def index():
