@@ -13,7 +13,7 @@ from campsite_finder.catalog import load_catalog
 from campsite_finder.campground_info import closures_between, get_info, release_for
 from campsite_finder.site_types import LABELS
 from campsite_finder.config_utils import add_config, normalize_config_value, group_campgrounds_by_area, validate_config_value, load_config
-from campsite_finder.access_tokens import generate_access_token, verify_access_token, build_edit_url, build_quick_disable_url
+from campsite_finder.access_tokens import EDIT_PAGE_BASE, generate_access_token, verify_access_token, build_edit_url, build_quick_disable_url
 from . import campsite_bp
 
 logger = logging.getLogger(__name__)
@@ -65,7 +65,7 @@ def is_admin():
 def inject_auth_state():
     # Used by base.html to decide which nav links to show.
     return {'current_user_id': current_user_id(), 'viewer_is_admin': is_admin(), 'site_type_labels': LABELS,
-            'main_site_url': MAIN_SITE_URL}
+            'main_site_url': MAIN_SITE_URL, 'edit_page_base': EDIT_PAGE_BASE}
 
 @campsite_bp.route('/')
 def index():

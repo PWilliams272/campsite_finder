@@ -35,9 +35,13 @@ def verify_access_token(token, uuid):
         return False
     return data.get('uuid') == uuid
 
+# The emailed edit link opens inside the main site (header, nav, login), which
+# embeds the viewer's /edit_config page. Override for local/dev.
+EDIT_PAGE_BASE = os.environ.get('CAMPSITE_FINDER_EDIT_BASE', 'https://peterwilliams.dev/campsites/edit')
+
 def build_edit_url(uuid):
     token = generate_access_token(uuid)
-    return f"https://{EDIT_LINK_DOMAIN}/edit_config/{uuid}?token={token}"
+    return f"{EDIT_PAGE_BASE}/{uuid}?token={token}"
 
 def build_quick_disable_url(uuid):
     token = generate_access_token(uuid)

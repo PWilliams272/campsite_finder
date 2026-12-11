@@ -10,7 +10,7 @@
         </label>
         <span class="config-name">{{ conf.name if conf.name else uuid }}</span>
         <span class="badge {{ 'badge-active' if conf.active else 'badge-inactive' }}">{{ 'Active' if conf.active else 'Inactive' }}</span>
-        <a href="{{ url_for('campsite_finder.edit_config', uuid=uuid) }}?token={{ edit_tokens[uuid] }}" class="btn btn-sm">Edit</a>
+        <a href="{{ edit_page_base }}/{{ uuid }}?token={{ edit_tokens[uuid] }}" target="_top" class="btn btn-sm">Edit</a>
         <button class="btn btn-sm btn-danger" onclick="deleteConfig('{{ uuid }}', '{{ edit_tokens[uuid] }}')">Delete</button>
     </div>
     <dl class="config-meta">
